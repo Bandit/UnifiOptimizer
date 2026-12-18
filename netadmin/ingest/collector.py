@@ -159,6 +159,16 @@ def _hash_native(prefix: str, *parts: object) -> str:
     return f"{prefix}{hashlib.sha1(raw.encode()).hexdigest()}"
 
 
+class JobUnavailable(Exception):
+    """A job ran but its source does not exist on this console.
+
+    Recorded as a failed run whose error reads ``unavailable: <reason>`` so the
+    dashboard shows the job as not working rather than Healthy, but logged once
+    as a warning instead of a traceback every cycle: nothing is broken, the
+    console simply does not offer the data.
+    """
+
+
 @dataclass
 class CollectorStatus:
     """Live collector health, surfaced at ``/api/health`` (section 5.2).
@@ -259,6 +269,10 @@ class Collector:
         try:
             await work(ts)
             ok = True
+        except JobUnavailable as exc:
+            error = f"unavailable: {exc}"[:500]
+            if self._status.last_error.get(job) != error:
+                logger.warning("collector job %s %s", job, error)
         except Exception as exc:  # noqa: BLE001 - the firewall must catch everything
             error = repr(exc)[:500]
             logger.exception("collector job %s failed", job)

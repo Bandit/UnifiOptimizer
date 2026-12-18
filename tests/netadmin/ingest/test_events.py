@@ -2862,3 +2862,48 @@ def test_w20a3_string_ap_from_still_used(repo: Repository) -> None:
     rec = EventNormalizer(repo).normalize(ev)
     assert rec is not None
     assert rec["related_entity_id"] == entity_id(repo, EntityType.AP, AP_FROM_MAC)
+
+
+# --------------------------------------------------------------------------- #
+# v2 system-log events end to end: the recorded (anonymized) page, mapped by
+# ingest/unifi/system_log.py, through catch-up into the store -- the path an
+# API-key-only install on Network 9+ depends on for every roam and disconnect.
+# --------------------------------------------------------------------------- #
+@pytest.mark.asyncio
+async def test_catchup_stores_system_log_events_against_client_and_from_ap(
+    tmp_db_path: Path,
+) -> None:
+    from netadmin.ingest.unifi.system_log import to_events
+
+    page = json.loads(
+        (
+            Path(__file__).parents[1] / "unifi" / "fixtures" / "system_log_client_devices.json"
+        ).read_text()
+    )
+    r = Repository.open(tmp_db_path)
+    try:
+        roamer = r.upsert_entity(
+            Entity(entity_type=EntityType.CLIENT, native_id="02:00:5e:00:00:15"), ts=1
+        )
+        console = r.upsert_entity(
+            Entity(entity_type=EntityType.GATEWAY, native_id="02:00:5e:00:00:18"), ts=1
+        )
+        ap = r.upsert_entity(Entity(entity_type=EntityType.AP, native_id="02:00:5e:00:00:19"), ts=1)
+
+        inserted = await catchup_events(r, FakeEndpoints(to_events(page["data"])))
+        assert inserted == 4
+        rows = r.read_events(*FULL)
+        roam = next(x for x in rows if x["entity_id"] == roamer)
+        assert roam["key"] == "EVT_WU_Roam"
+        # The from-end is the console's radio, which inventory holds as a gateway:
+        # no AP entity to link, so the MACs stay in the event data for pingpong.
+        assert roam["related_entity_id"] is None
+        data = json.loads(roam["data"])
+        assert data["ap_from"] == "02:00:5e:00:00:18" and data["ap_to"] == "02:00:5e:00:00:19"
+        assert data["prev_rssi"] == -82 and data["rssi"] == -79
+        assert console != ap
+
+        # Re-reading the same retained page (every catch-up overlaps) adds nothing.
+        assert await catchup_events(r, FakeEndpoints(to_events(page["data"])), since_ts=0) == 0
+    finally:
+        r.close()

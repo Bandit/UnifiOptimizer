@@ -20,6 +20,7 @@ from netadmin.ingest.collector import (
     JOB_FAST_HEALTH,
     Collector,
     CollectorStatus,
+    JobUnavailable,
     build_scheduler,
 )
 from netadmin.ingest.unifi.models import Alarm, Anomaly, Device, HealthSubsystem, RogueAp, Wlan
@@ -170,6 +171,22 @@ async def test_placeholder_jobs_record_ok(repo):
     col = Collector(FakeEndpoints(), repo, clock=_clock())
     assert await col.events_catchup() is True
     assert await col.reports_5min() is True
+
+
+async def test_unavailable_source_records_a_failed_run_without_a_traceback(repo, caplog):
+    async def catch(ts: int) -> None:
+        raise JobUnavailable("no event log")
+
+    col = Collector(FakeEndpoints(), repo, clock=_clock(), event_catchup=catch)
+    with caplog.at_level("WARNING"):
+        assert await col.events_catchup() is False
+        assert await col.events_catchup() is False
+    assert col.status.snapshot()["last_error"]["events_catchup"] == "unavailable: no event log"
+    runs = repo.read_poll_runs("events_catchup", 0, 9_999_999)
+    assert [r["ok"] for r in runs] == [0, 0]
+    warnings = [r for r in caplog.records if "unavailable" in r.getMessage()]
+    assert len(warnings) == 1  # warned once, not every cycle
+    assert all(r.exc_info is None for r in caplog.records)
 
 
 async def test_injected_catchup_and_reports_are_invoked(repo):

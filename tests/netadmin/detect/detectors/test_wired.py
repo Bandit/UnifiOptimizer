@@ -252,6 +252,29 @@ def test_bad_cable_downshift_fires_on_gigabit_port_at_100(repo: Repository) -> N
     assert "port_gigabit_capable" in f.confounders_checked
 
 
+def test_bad_cable_downshift_ignores_a_port_with_no_link(repo: Repository) -> None:
+    # Live on a UDR7: an empty SFP+ cage and an unplugged 2.5G port both report
+    # up=false with speed=10. That is no link, not a 10G/2.5G link downshifted
+    # to 10 Mbps, so it must not raise a cable fault on a port nobody uses.
+    full_coverage(repo)
+    sw = make_switch(repo)
+    sfp = make_port(repo, sw_id=sw, idx=5, meta={"max_speed": 10000}, speed=10, up=False)
+    lan = make_port(repo, sw_id=sw, idx=2, meta={"max_speed": 2500}, speed=10, up=False)
+    for pid in (sfp, lan):
+        seed_counter(repo, pid, "rx_errors", step=0)
+    assert BadCableDetector().evaluate(_ctx(repo)) == []
+
+
+def test_bad_cable_downshift_on_a_live_link_records_the_link_check(repo: Repository) -> None:
+    full_coverage(repo)
+    sw = make_switch(repo)
+    pid = make_port(repo, sw_id=sw, idx=1, meta={"max_speed": 2500}, speed=10, up=True)
+    seed_counter(repo, pid, "rx_errors", step=0)
+    (f,) = BadCableDetector().evaluate(_ctx(repo))
+    assert "speed_downshift" in f.evidence["signals"]
+    assert "link_up_checked" in f.confounders_checked
+
+
 def test_bad_cable_downshift_suppressed_by_known_100mbps_peer(repo: Repository) -> None:
     full_coverage(repo)
     sw = make_switch(repo)

@@ -465,6 +465,13 @@ class BadCableDetector:
         neg = _as_int(ctx.repo.current_state(port.entity_id, "speed"))
         if neg is None or neg <= 0:
             return None  # 0/absent is "link down" — the flapping detector's beat
+        # A port with no link has negotiated nothing, whatever ``speed`` says: a
+        # UDR7 reports an empty SFP+ cage and an unplugged 2.5G port as up=false,
+        # speed=10, which read as a 10G/2.5G port "downshifted" to 10 Mbps -- a
+        # cable fault on a port nobody uses. Only a live link can downshift.
+        if _as_bool(ctx.repo.current_state(port.entity_id, "up")) is False:
+            return None
+        confounders.append("link_up_checked")
 
         # Measure the port's own history FIRST, because it outranks every other
         # signal here. A speed this link demonstrably held is proof about the peer;

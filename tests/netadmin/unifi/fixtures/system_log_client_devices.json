@@ -1,0 +1,344 @@
+{
+ "data": [
+  {
+   "category": "CLIENT_DEVICES",
+   "event": "CLIENT_CONNECTED_WIRELESS",
+   "id": "00000000-0000-4000-8000-000000000003",
+   "key": "CLIENT_CONNECTED_WIRELESS_2",
+   "message_raw": "{CLIENT} connected to {WLAN} on {DEVICE}. Connection Info: {WIFI_STATS}. IP: {IP}",
+   "parameters": {
+    "AUTH_METHOD": {
+     "name": "wpapsk"
+    },
+    "CHANNEL": {
+     "name": "6"
+    },
+    "CHANNEL_WIDTH": {
+     "name": "20"
+    },
+    "CLIENT": {
+     "device_fingerprint_id": 1,
+     "fingerprint_source": 0,
+     "hostname": "host-6",
+     "id": "02:00:5e:00:00:03",
+     "ip": "198.51.100.14",
+     "name": "client-2"
+    },
+    "CONSOLE_NAME": {
+     "id": "UDR7",
+     "name": "UDR7"
+    },
+    "DEVICE": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:04",
+     "ip": "198.51.100.15",
+     "model": "U7-Lite",
+     "model_name": "UAPA693",
+     "name": "ap-3",
+     "version": "8.8.16"
+    },
+    "IP": {
+     "name": "198.51.100.14"
+    },
+    "NETWORK": {
+     "id": "00000000-0000-4000-8000-000000000004",
+     "name": "net-4",
+     "network_purpose": "corporate",
+     "subnet": "198.51.100.17/24",
+     "vlan_id": 1
+    },
+    "RADIO_BAND": {
+     "name": "ng"
+    },
+    "SIGNAL_STRENGTH": {
+     "name": "-55"
+    },
+    "WIFI_STATS": {
+     "name": "Ch. 6 (2.4 GHz, 20 MHz), -55 dBm"
+    },
+    "WLAN": {
+     "id": "00000000-0000-4000-8000-000000000005",
+     "name": "ssid-5"
+    }
+   },
+   "severity": "LOW",
+   "show_on_dashboard": false,
+   "status": "NEW",
+   "subcategory": "MONITORING_WIFI",
+   "target": "CLIENT",
+   "timestamp": 1700015788635,
+   "title_raw": "WiFi Client Connected",
+   "type": "CLIENT_CONNECTION"
+  },
+  {
+   "category": "CLIENT_DEVICES",
+   "event": "CLIENT_DISCONNECTED_WIRELESS",
+   "id": "00000000-0000-4000-8000-000000000008",
+   "key": "CLIENT_DISCONNECTED_WIRELESS_2",
+   "message_raw": "{CLIENT} disconnected from {WLAN}. Time Connected: {DURATION}. Data Used: {DATA_UP} (up) / {DATA_DOWN} (down). Last Connected To: {DEVICE} at {SIGNAL_STRENGTH} dBm.",
+   "parameters": {
+    "AVG_INTERFERENCE": {
+     "name": "6"
+    },
+    "AVG_UTILIZATION": {
+     "name": "20"
+    },
+    "CHANNEL": {
+     "name": "6"
+    },
+    "CHANNEL_WIDTH": {
+     "name": "20"
+    },
+    "CLIENT": {
+     "device_fingerprint_id": 1,
+     "fingerprint_source": 0,
+     "hostname": "host-6",
+     "id": "02:00:5e:00:00:03",
+     "ip": "198.51.100.14",
+     "name": "client-2"
+    },
+    "CONSOLE_NAME": {
+     "id": "UDR7",
+     "name": "UDR7"
+    },
+    "DATA_DOWN": {
+     "id": "11063051",
+     "name": "10.55 MB",
+     "not_actionable": true
+    },
+    "DATA_UP": {
+     "id": "3495213",
+     "name": "3.33 MB",
+     "not_actionable": true
+    },
+    "DEVICE": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:04",
+     "ip": "198.51.100.15",
+     "model": "U7-Lite",
+     "model_name": "UAPA693",
+     "name": "ap-3",
+     "version": "8.8.16"
+    },
+    "DURATION": {
+     "id": "1799",
+     "name": "29m 59s",
+     "not_actionable": true
+    },
+    "IP": {
+     "name": "198.51.100.14"
+    },
+    "NETWORK": {
+     "id": "00000000-0000-4000-8000-000000000004",
+     "name": "net-4",
+     "network_purpose": "corporate",
+     "subnet": "198.51.100.17/24",
+     "vlan_id": 1
+    },
+    "RADIO_BAND": {
+     "name": "ng"
+    },
+    "SIGNAL_STRENGTH": {
+     "name": "-54"
+    },
+    "WLAN": {
+     "id": "00000000-0000-4000-8000-000000000005",
+     "name": "ssid-5"
+    }
+   },
+   "severity": "LOW",
+   "show_on_dashboard": false,
+   "status": "NEW",
+   "subcategory": "MONITORING_WIFI",
+   "target": "CLIENT",
+   "timestamp": 1700015784612,
+   "title_raw": "WiFi Client Disconnected",
+   "type": "CLIENT_CONNECTION"
+  },
+  {
+   "category": "CLIENT_DEVICES",
+   "event": "CLIENT_ROAMED",
+   "id": "00000000-0000-4000-8000-000000000012",
+   "key": "CLIENT_ROAMED_2",
+   "message_raw": "{CLIENT} roamed from {DEVICE_FROM} to {DEVICE_TO}. Connection Info: {WIFI_STATS}. Roaming Decision: {PREVIOUS_SIGNAL_STRENGTH} dBm to {SIGNAL_STRENGTH} dBm.",
+   "parameters": {
+    "CHANNEL": {
+     "id": "02:00:5e:00:00:15",
+     "name": "9",
+     "not_actionable": true
+    },
+    "CHANNEL_WIDTH": {
+     "id": "02:00:5e:00:00:15",
+     "name": "20"
+    },
+    "CLIENT": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:15",
+     "ip": "198.51.100.29",
+     "name": "client-13"
+    },
+    "CONSOLE_NAME": {
+     "id": "UDR7",
+     "name": "UDR7"
+    },
+    "DEVICE_FROM": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:18",
+     "ip": "198.51.100.30",
+     "model": "UDR7",
+     "model_name": "UDMA67A",
+     "name": "Console",
+     "version": "6.0.19"
+    },
+    "DEVICE_TO": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:19",
+     "ip": "198.51.100.31",
+     "model": "U7-Lite",
+     "model_name": "UAPA693",
+     "name": "ap-14",
+     "version": "8.8.16"
+    },
+    "PREVIOUS_CHANNEL": {
+     "id": "02:00:5e:00:00:15",
+     "name": "1",
+     "not_actionable": true
+    },
+    "PREVIOUS_CHANNEL_WIDTH": {
+     "id": "02:00:5e:00:00:15",
+     "name": "20"
+    },
+    "PREVIOUS_RADIO_BAND": {
+     "id": "02:00:5e:00:00:15",
+     "name": "ng"
+    },
+    "PREVIOUS_SIGNAL_STRENGTH": {
+     "id": "02:00:5e:00:00:15",
+     "name": "-82",
+     "not_actionable": true
+    },
+    "RADIO_BAND": {
+     "id": "02:00:5e:00:00:15",
+     "name": "ng"
+    },
+    "SIGNAL_STRENGTH": {
+     "id": "02:00:5e:00:00:15",
+     "name": "-79",
+     "not_actionable": true
+    },
+    "WIFI_STATS": {
+     "id": "02:00:5e:00:00:15",
+     "name": "Ch. 9 (2.4 GHz, 20 MHz), -79 dBm",
+     "not_actionable": true
+    },
+    "WLAN": {
+     "id": "00000000-0000-4000-8000-000000000013",
+     "name": "ssid-15"
+    }
+   },
+   "severity": "LOW",
+   "show_on_dashboard": false,
+   "status": "NEW",
+   "subcategory": "MONITORING_WIFI",
+   "target": "CLIENT",
+   "timestamp": 1700012061771,
+   "title_raw": "WiFi Client Roamed",
+   "type": "CLIENT_CONNECTION"
+  },
+  {
+   "category": "CLIENT_DEVICES",
+   "event": "CLIENT_ROAMED",
+   "id": "00000000-0000-4000-8000-000000000015",
+   "key": "CLIENT_ROAMED_2",
+   "message_raw": "{CLIENT} roamed from {DEVICE_FROM} to {DEVICE_TO}. Connection Info: {WIFI_STATS}. Roaming Decision: {PREVIOUS_SIGNAL_STRENGTH} dBm to {SIGNAL_STRENGTH} dBm.",
+   "parameters": {
+    "CHANNEL": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "37",
+     "not_actionable": true
+    },
+    "CHANNEL_WIDTH": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "320"
+    },
+    "CLIENT": {
+     "device_fingerprint_id": 1,
+     "fingerprint_source": 0,
+     "hostname": "host-20",
+     "id": "02:00:5e:00:00:2d",
+     "ip": "198.51.100.35",
+     "name": "client-17"
+    },
+    "CONSOLE_NAME": {
+     "id": "UDR7",
+     "name": "UDR7"
+    },
+    "DEVICE_FROM": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:19",
+     "ip": "198.51.100.31",
+     "model": "U7-Lite",
+     "model_name": "UAPA693",
+     "name": "ap-14",
+     "version": "8.8.16"
+    },
+    "DEVICE_TO": {
+     "fingerprint_source": 0,
+     "id": "02:00:5e:00:00:18",
+     "ip": "198.51.100.30",
+     "model": "UDR7",
+     "model_name": "UDMA67A",
+     "name": "Console",
+     "version": "6.0.19"
+    },
+    "PREVIOUS_CHANNEL": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "9",
+     "not_actionable": true
+    },
+    "PREVIOUS_CHANNEL_WIDTH": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "20"
+    },
+    "PREVIOUS_RADIO_BAND": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "ng"
+    },
+    "PREVIOUS_SIGNAL_STRENGTH": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "-58",
+     "not_actionable": true
+    },
+    "RADIO_BAND": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "6e"
+    },
+    "SIGNAL_STRENGTH": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "-81",
+     "not_actionable": true
+    },
+    "WIFI_STATS": {
+     "id": "02:00:5e:00:00:2d",
+     "name": "Ch. 37 (6 GHz, 320 MHz), -81 dBm",
+     "not_actionable": true
+    },
+    "WLAN": {
+     "id": "00000000-0000-4000-8000-000000000005",
+     "name": "ssid-5"
+    }
+   },
+   "severity": "LOW",
+   "show_on_dashboard": false,
+   "status": "NEW",
+   "subcategory": "MONITORING_WIFI",
+   "target": "CLIENT",
+   "timestamp": 1700000000000,
+   "title_raw": "WiFi Client Roamed",
+   "type": "CLIENT_CONNECTION"
+  }
+ ],
+ "page_number": 0,
+ "total_element_count": 4,
+ "total_page_count": 1
+}

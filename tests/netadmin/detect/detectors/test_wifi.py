@@ -617,6 +617,89 @@ def test_roam_quality_unknown_on_low_coverage(repo: Repository) -> None:
     assert RoamQualityDetector().evaluate(_ctx(repo)) is UNKNOWN
 
 
+def _decided_roam(repo: Repository, cid: int, roam_ts: int, prev_rssi, rssi) -> None:
+    """A roam carrying the controller's own before/after reading (v2 system-log)."""
+    repo.record_event(
+        ts=roam_ts,
+        key="EVT_WU_Roam",
+        entity_id=cid,
+        data={"prev_rssi": prev_rssi, "rssi": rssi, "source": "system-log"},
+    )
+
+
+def test_roam_quality_judges_decision_rssi_with_no_polls(repo: Repository) -> None:
+    # No RSSI samples at all: the classic path would freeze to UNKNOWN. The
+    # roam's own decision reading is enough to judge it.
+    seed_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    _decided_roam(repo, cid, NOW - 1000, -58, -81)  # landed 23 dB worse
+    _decided_roam(repo, cid, NOW - 500, -60, -78)
+    _decided_roam(repo, cid, NOW - 200, -82, -79)  # a good roam, not counted
+
+    (f,) = RoamQualityDetector().evaluate(_ctx(repo))
+    assert f.evidence["bad_roams"] == 2 and f.evidence["total_roams"] == 3
+    assert f.evidence["worst_post_roam_delta_db"] == -23.0
+    assert f.evidence["roams_judged_by_decision_rssi"] == 3
+    assert f.evidence["roams_judged_by_polled_rssi"] == 0
+    assert f.confounders_checked == ["roam_decision_rssi"]
+
+
+def test_roam_quality_good_decisions_clear_without_polls(repo: Repository) -> None:
+    seed_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    _decided_roam(repo, cid, NOW - 1000, -80, -60)
+    _decided_roam(repo, cid, NOW - 500, -75, -70)
+    result = RoamQualityDetector().evaluate(_ctx(repo))
+    assert result == [] and result is not UNKNOWN
+
+
+def test_roam_quality_falls_back_to_polls_for_unreadable_decisions(repo: Repository) -> None:
+    # Garbled or partial decision readings are never guessed at: those roams
+    # are judged from the settled polls, exactly as before.
+    seed_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    _roam_pair(repo, cid, NOW - 1000, before=-55.0, after=-75.0)
+    _roam_pair(repo, cid, NOW - 500, before=-55.0, after=-75.0)
+    repo.record_event(ts=NOW - 990, key="EVT_WU_Roam", entity_id=cid, data={"rssi": -70})
+    repo.record_event(
+        ts=NOW - 490, key="EVT_WU_Roam", entity_id=cid, data={"prev_rssi": 5, "rssi": "x"}
+    )
+    (f,) = RoamQualityDetector().evaluate(_ctx(repo))
+    assert f.evidence["roams_judged_by_decision_rssi"] == 0
+    assert f.evidence["roams_judged_by_polled_rssi"] >= 2
+    assert "transient_dip_excluded" in f.confounders_checked
+
+
+def test_roam_quality_mixes_decision_and_polled_roams(repo: Repository) -> None:
+    seed_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    _decided_roam(repo, cid, NOW - 1500, -55, -75)
+    _roam_pair(repo, cid, NOW - 500, before=-55.0, after=-75.0)
+    (f,) = RoamQualityDetector().evaluate(_ctx(repo))
+    assert f.evidence["bad_roams"] == 2
+    assert f.evidence["roams_judged_by_decision_rssi"] == 1
+    assert f.evidence["roams_judged_by_polled_rssi"] == 1
+    assert {"roam_decision_rssi", "settled_rssi_compared"} <= set(f.confounders_checked)
+
+
+def test_roam_quality_freezes_when_nothing_can_judge_the_roams(repo: Repository) -> None:
+    # Roams with no decision reading and too few polls: freeze, never clear.
+    seed_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    roam(repo, cid, NOW - 1000, None)
+    roam(repo, cid, NOW - 500, None)
+    result = RoamQualityDetector().evaluate(_ctx(repo))
+    assert result.findings == [] and cid in result.unknown_entities
+
+
+def test_roam_quality_decision_rssi_still_needs_event_coverage(repo: Repository) -> None:
+    seed_low_cov(repo)
+    cid = mk_client(repo, "cli-1")
+    _decided_roam(repo, cid, NOW - 1000, -58, -81)
+    _decided_roam(repo, cid, NOW - 500, -60, -78)
+    assert RoamQualityDetector().evaluate(_ctx(repo)) is UNKNOWN
+
+
 def _seed_poll_only(repo: Repository, *, now: int = NOW, jobs=("fast_device", "fast_sta")) -> None:
     """Healthy live *poll* coverage only -- no event-source coverage at all.
 

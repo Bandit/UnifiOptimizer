@@ -237,15 +237,135 @@ async def test_stat_event_all_endpoints_absent_degrades_to_empty():
     post_se = respx.post(f"{API}/stat/event").mock(return_value=httpx.Response(404, json=_NOTFOUND))
     get_le = respx.get(f"{API}/list/event").mock(return_value=httpx.Response(400, json=_INVALID))
     post_le = respx.post(f"{API}/list/event").mock(return_value=httpx.Response(400, json=_INVALID))
+    v2 = respx.post(SYSLOG_V2).mock(return_value=httpx.Response(404, text="Not Found"))
     client, ep = await _endpoints()
 
+    assert ep.event_source is None
     assert await ep.stat_event(within_hours=2) == []
-    total = sum(r.call_count for r in (get_se, get_le))
-    assert total >= 2  # probed both candidates over GET
-    assert not (post_se.called or post_le.called)  # GET-only: no POST
+    total = sum(r.call_count for r in (get_se, get_le, v2))
+    assert total >= 3  # probed both classic candidates over GET, then the v2 log
+    assert not (post_se.called or post_le.called)  # GET-only: no POST to classic routes
+    assert ep.event_source == "unavailable"
 
     assert await ep.stat_event(within_hours=2) == []  # short-circuits, no HTTP
-    assert sum(r.call_count for r in (get_se, get_le)) == total
+    assert sum(r.call_count for r in (get_se, get_le, v2)) == total
+    await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# v2 system-log: the event source on consoles with neither classic route
+# (LIVE-VALIDATED on Network 11.1 / UDR7). Entry shape as recorded live, MACs
+# randomized.
+# --------------------------------------------------------------------------- #
+SYSLOG_V2 = f"{HOST}/proxy/network/v2/api/site/{SITE}/system-log/all"
+_LAPTOP = "02:aa:bb:cc:dd:01"
+_AP_HALL = "02:aa:bb:cc:00:01"
+
+
+def _syslog_entry(key: str, ts_ms: int, rssi: str = "-78", **params) -> dict:
+    p = {
+        "CLIENT": {"id": _LAPTOP, "name": "Laptop"},
+        "DEVICE": {"id": _AP_HALL, "name": "Hallway AP"},
+        "SIGNAL_STRENGTH": {"id": rssi, "name": rssi},
+        "CHANNEL": {"id": "36", "name": "36"},
+        "RADIO_BAND": {"id": "na", "name": "5 GHz"},
+        "WLAN": {"id": "w1", "name": "Home"},
+    }
+    p.update(params)
+    return {
+        "id": f"{key}-{ts_ms}",
+        "key": key,
+        "category": "CLIENT_DEVICES",
+        "timestamp": ts_ms,
+        "title_raw": "WiFi Client Roamed",
+        "message_raw": "Laptop roamed",
+        "parameters": p,
+    }
+
+
+async def _v2_only_endpoints(max_retries: int = 3) -> tuple[UnifiClient, Endpoints]:
+    _mock_login()
+    respx.get(f"{API}/stat/event").mock(return_value=httpx.Response(404, json=_NOTFOUND))
+    respx.get(f"{API}/list/event").mock(return_value=httpx.Response(400, json=_INVALID))
+    return await _endpoints(max_retries)
+
+
+@respx.mock
+async def test_stat_event_falls_back_to_v2_system_log_and_maps_entries():
+    route = respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [
+                    _syslog_entry("CLIENT_ROAMED_2", 1_797_571_935_000),
+                    _syslog_entry("CLIENT_DISCONNECTED_WIRELESS_2", 1_797_572_275_000),
+                    _syslog_entry("CLIENT_CONNECTED_WIRELESS_2", 1_797_572_300_000, rssi="-58"),
+                ],
+                "page_number": 0,
+                "total_page_count": 1,
+                "total_element_count": 3,
+            },
+        )
+    )
+    client, ep = await _v2_only_endpoints()
+    events = await ep.stat_event(within_hours=24)
+    assert [e.key for e in events] == ["EVT_WU_Roam", "EVT_WU_Disconnected", "EVT_WU_Connected"]
+    roam = events[0]
+    assert roam.user == _LAPTOP and roam.ap == _AP_HALL
+    assert roam.time == 1_797_571_935_000 and roam.id == "CLIENT_ROAMED_2-1797571935000"
+    assert roam.channel == 36 and roam.ssid == "Home"
+    assert roam.model_extra["rssi"] == -78
+    assert ep.event_source == "system-log/all"
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["categories"] == ["CLIENT_DEVICES"] and body["pageNumber"] == 0
+    assert body["timestampTo"] - body["timestampFrom"] == 24 * 3600 * 1000
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_system_log_pages_until_the_page_count_and_sticks():
+    pages = [
+        {"data": [_syslog_entry("CLIENT_ROAMED_2", 1000 + i)], "total_page_count": 3}
+        for i in range(3)
+    ]
+    route = respx.post(SYSLOG_V2).mock(
+        side_effect=[httpx.Response(200, json=pg) for pg in pages]
+        + [httpx.Response(200, json={"data": [], "total_page_count": 0})]
+    )
+    client, ep = await _v2_only_endpoints()
+    assert len(await ep.stat_event()) == 3
+    sent = [json.loads(c.request.content)["pageNumber"] for c in route.calls]
+    assert sent == [0, 1, 2]
+    # Bound: the classic routes are not re-probed on the next cycle.
+    assert await ep.stat_event() == []
+    assert route.call_count == 4
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_system_log_respects_max_events():
+    respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [_syslog_entry("CLIENT_ROAMED_2", 1000 + i) for i in range(5)],
+                "total_page_count": 9,
+            },
+        )
+    )
+    client, ep = await _v2_only_endpoints()
+    assert len(await ep.stat_event(max_events=3)) == 3
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_system_log_server_error_surfaces_rather_than_disabling():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(500, text="boom"))
+    client, ep = await _v2_only_endpoints(max_retries=0)
+    with pytest.raises(UnifiError):
+        await ep.stat_event()
+    assert ep.event_source is None  # not latched off: retried next cycle
     await client.aclose()
 
 
@@ -373,4 +493,20 @@ async def test_report_validates_interval_and_scope():
         await ep.stat_report("weekly", "ap", start_ms=1, end_ms=2)
     with pytest.raises(ValueError):
         await ep.stat_report("hourly", "bogus", start_ms=1, end_ms=2)
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_system_log_stops_at_the_page_cap(monkeypatch):
+    from netadmin.ingest.unifi import system_log
+
+    monkeypatch.setattr(system_log, "SYSTEM_LOG_MAX_PAGES", 2)
+    route = respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(
+            200, json={"data": [_syslog_entry("CLIENT_ROAMED_2", 1000)], "total_page_count": 50}
+        )
+    )
+    client, ep = await _v2_only_endpoints()
+    assert len(await ep.stat_event()) == 2
+    assert route.call_count == 2  # a runaway page count cannot spin forever
     await client.aclose()

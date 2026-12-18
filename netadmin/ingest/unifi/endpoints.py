@@ -1,11 +1,13 @@
 """Typed read-endpoint wrappers for the section 5.1 read set.
 
 Only the endpoints the daemon actually consumes are wrapped here; the write set
-(Phase 4) and the unofficial v2 endpoints are deliberately absent. Every method
+(Phase 4) is deliberately absent, and of the v2 endpoints only the system-log
+(the event log on consoles that removed ``stat/event``) is used. Every method
 returns parsed pydantic models from :mod:`netadmin.ingest.unifi.models`.
 
 The collector is GET-only (S1): every read here is issued as an idempotent GET,
-its query carried on the URL. Some routes are, on some firmware, only served over
+its query carried on the URL -- with one allowlisted exception, the v2
+system-log search, whose query is a POST body (see :mod:`.system_log`). Some routes are, on some firmware, only served over
 POST; under the literal GET-only contract those are reported UNAVAILABLE (report
 reads raise :class:`ReportUnavailable` and latch off for the session) rather than
 POSTed to. This keeps an unsupported report source distinct from a supported read
@@ -20,7 +22,8 @@ UniFi API conventions encoded here:
   **milliseconds** as GET query params; unavailable if the console will not serve
   it over GET.
 * ``stat/event`` is paged with ``_start`` / ``_limit`` (3000/page cap) as GET
-  query params.
+  query params; where it is gone, ``v2 system-log/all`` is paged by
+  ``pageNumber`` / ``pageSize`` in a read-query POST body.
 * ``stat/session`` carries **seconds** timestamps as GET query params.
 * ``stat/rogueap`` uses ``within`` (hours); ``stat/anomalies`` uses a ms window.
 * ``rest/wlanconf`` is a GET. It is a *read* of the WLAN config, not a write --
@@ -29,10 +32,12 @@ UniFi API conventions encoded here:
 
 from __future__ import annotations
 
+import time
 from typing import Any, Optional
 
 from netadmin.logging import get_logger
 
+from . import system_log
 from .auth import UnifiError
 from .client import UnifiClient
 from .models import (
@@ -68,6 +73,15 @@ EVENT_PAGE_CAP = 3000
 # ``stat/anomalies`` remain the separate alarm/anomaly feeds (ARCHITECTURE.md
 # 5.1); they are not substitutes for the EVT_* stream.
 _EVENT_ENDPOINTS: tuple[str, ...] = ("stat/event", "list/event")
+
+# The last candidate, tried only when both classic routes are absent: the Network
+# v2 system-log (LIVE-VALIDATED on Network 11.1, UDR7: ``stat/event`` 404,
+# ``list/event`` 400, ``system-log/all`` 200 to an API key). See .system_log.
+_SYSTEM_LOG = system_log.SYSTEM_LOG_ENDPOINT
+
+# HTTP statuses that mean "this console has no v2 system-log" (an older or
+# self-hosted controller): fall through to disabled, never fail the cycle.
+_V2_ABSENT_STATUS: tuple[str, ...] = (" -> 400", " -> 404", " -> 405")
 
 # ``meta.msg`` markers meaning "this route/body is not usable on this console" ->
 # fall through to the next candidate (or degrade), never crash the poll cycle.
@@ -172,6 +186,8 @@ class Endpoints:
         """
         if self._event_disabled:
             return []
+        if self._event_endpoint == _SYSTEM_LOG:
+            return await self._page_system_log(within_hours, max_events)
         if self._event_endpoint is not None:
             return await self._page_events(self._event_endpoint, within_hours, max_events)
 
@@ -195,14 +211,74 @@ class Endpoints:
                 )
             return events
 
+        try:
+            events = await self._page_system_log(within_hours, max_events)
+        except UnifiError as exc:
+            if not (_route_absent(exc) or any(s in str(exc) for s in _V2_ABSENT_STATUS)):
+                raise
+            logger.debug("v2 system-log not usable on this console (%s)", exc)
+        else:
+            self._event_endpoint = _SYSTEM_LOG
+            logger.info(
+                "Event catch-up bound to the v2 system-log (classic stat/event and "
+                "list/event absent on this console)."
+            )
+            return events
+
         self._event_disabled = True
         logger.warning(
-            "No event-log endpoint available on this console (tried %s, all "
-            "api.err.NotFound/InvalidObject); stat/event catch-up disabled for "
-            "this session -- the live WebSocket remains the event source.",
+            "No event-log endpoint available on this console (tried %s and the v2 "
+            "system-log); event catch-up disabled for this session -- the live "
+            "WebSocket, if any, remains the event source.",
             ", ".join(repr(e) for e in _EVENT_ENDPOINTS),
         )
         return []
+
+    @property
+    def event_source(self) -> Optional[str]:
+        """The bound event-log route, ``"unavailable"``, or None before the probe."""
+        if self._event_disabled:
+            return "unavailable"
+        return self._event_endpoint
+
+    async def _page_system_log(
+        self, within_hours: Optional[int], max_events: Optional[int]
+    ) -> list[Event]:
+        """Page the v2 system-log over the window, mapped to classic events.
+
+        The window is ``within_hours`` back from now (30 days when unset, the
+        local retention). Pages are walked until the server's page count, an
+        empty page, ``max_events`` or :data:`system_log.SYSTEM_LOG_MAX_PAGES`.
+        """
+        hours = within_hours if within_hours is not None else 30 * 24
+        now_ms = int(time.time() * 1000)
+        body: dict[str, Any] = {
+            "timestampFrom": now_ms - int(hours) * 3600 * 1000,
+            "timestampTo": now_ms,
+            "categories": list(system_log.SYSTEM_LOG_CATEGORIES),
+            "pageNumber": 0,
+            "pageSize": system_log.SYSTEM_LOG_PAGE_SIZE,
+        }
+        events: list[Event] = []
+        for page in range(system_log.SYSTEM_LOG_MAX_PAGES):
+            body["pageNumber"] = page
+            payload = await self._c.post_read_query(_SYSTEM_LOG, body)
+            rows = payload.get("data") or []
+            events.extend(system_log.to_events(rows))
+            if max_events is not None and len(events) >= max_events:
+                break
+            total = payload.get("total_page_count")
+            if not rows or not isinstance(total, int) or page + 1 >= total:
+                break
+        else:
+            logger.warning(
+                "v2 system-log read stopped at %d pages; older events in the window "
+                "were not read.",
+                system_log.SYSTEM_LOG_MAX_PAGES,
+            )
+        if max_events is not None:
+            return events[:max_events]
+        return events
 
     async def _page_events(
         self,

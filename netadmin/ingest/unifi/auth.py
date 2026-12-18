@@ -185,6 +185,14 @@ class AuthStrategy(abc.ABC):
     def ws_url(self, host: str, site: str) -> str:
         """WebSocket URL for the site event stream."""
 
+    def v2_url(self, host: str, site: str, endpoint: str) -> str:
+        """Full URL for a Network ``v2`` site endpoint, e.g. ``system-log/all``.
+
+        UniFi OS consoles serve v2 under the same ``/proxy/network`` prefix as the
+        classic API; a legacy self-hosted controller serves it at the root.
+        """
+        return f"{host.rstrip('/')}/proxy/network/v2/api/site/{site}/{endpoint.lstrip('/')}"
+
     def request_headers(self, method: str) -> dict[str, str]:
         """Per-request auth headers (API key always, CSRF for mutating verbs)."""
         return {}
@@ -345,6 +353,9 @@ class LegacyCookieAuth(_CookieAuthBase):
 
     def api_url(self, host: str, site: str, endpoint: str) -> str:
         return f"{host.rstrip('/')}/api/s/{site}/{endpoint.lstrip('/')}"
+
+    def v2_url(self, host: str, site: str, endpoint: str) -> str:
+        return f"{host.rstrip('/')}/v2/api/site/{site}/{endpoint.lstrip('/')}"
 
     def ws_url(self, host: str, site: str) -> str:
         return f"{_ws_scheme(host.rstrip('/'))}/wss/s/{site}/events"
