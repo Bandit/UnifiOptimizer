@@ -149,6 +149,8 @@ export interface Health {
   jobs: JobHealth[];
   websocket: { state: string; detail?: string };
   components: Record<string, string>;
+  /** Alerting state; only the channel statuses are read here. */
+  alerts?: { channels?: { status?: string }[] };
   backfill: string;
   /** Epoch-second windows where the daemon was NOT observing the network —
    * a collector outage, not a quiet network (audit U2). Optional/assumed: the
