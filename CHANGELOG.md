@@ -6,6 +6,15 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A filled-in event message no longer shows a sentence it has no values for:
+  disconnects stored before 0.9.2 read "Data Used: ? (up) / ? (down)", and that
+  sentence is now left out.
+- Cable, mesh-uplink and PoE advice named the port or radio by its MAC-based id
+  (`aa:bb:cc:00:00:02:5`). It now names the device and port, or the device and
+  band (`Hallway Switch, Port 5`, `Attic AP 5 GHz`).
+
 ## [0.9.2] — 2026-12-18
 
 ### Added

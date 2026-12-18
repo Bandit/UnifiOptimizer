@@ -11,13 +11,16 @@ event's data. Pure functions, importable from any layer.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 #: A ``{PARAMETER}`` placeholder in a v2 ``message_raw`` template.
 _TOKEN = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
 
 #: Shown for a placeholder whose value is not known (never the raw ``{TOKEN}``).
 UNKNOWN_VALUE = "?"
+
+#: Where one sentence of a template ends and the next begins.
+_SENTENCE_BREAK = re.compile(r"(?<=\.)\s+")
 
 
 def _display(params: dict[str, Any], name: str) -> Optional[str]:
@@ -42,11 +45,34 @@ def render_message(template: Optional[str], params: dict[str, Any]) -> Optional[
 
     ``"{CLIENT} roamed from {DEVICE_FROM} to {DEVICE_TO}."`` becomes ``"Phone
     roamed from Hallway to Attic."``. A placeholder the entry carries no value for
-    becomes ``?`` rather than leaking the raw token into the UI.
+    becomes ``?`` rather than leaking the raw token into the UI, and a later
+    sentence with no known value at all is dropped.
     """
     if not template:
         return template
-    return _TOKEN.sub(lambda m: _display(params, m.group(1)) or UNKNOWN_VALUE, template)
+    return _fill(template, lambda name: _display(params, name))
+
+
+def _fill(template: str, value_of: Callable[[str], Any]) -> str:
+    """Fill every placeholder, dropping a trailing sentence that would say nothing.
+
+    A sentence after the first whose placeholders are *all* unknown (``"Data Used:
+    ? (up) / ? (down)."``) is left out. The first sentence is the event itself and
+    is always kept, and a sentence with at least one known value keeps ``?`` for
+    the rest.
+    """
+
+    def known(name: str) -> Optional[str]:
+        value = value_of(name)
+        return None if value in (None, "") else str(value)
+
+    kept = []
+    for index, sentence in enumerate(_SENTENCE_BREAK.split(template)):
+        names = _TOKEN.findall(sentence)
+        if index and names and not any(known(name) for name in names):
+            continue
+        kept.append(_TOKEN.sub(lambda m: known(m.group(1)) or UNKNOWN_VALUE, sentence))
+    return " ".join(kept)
 
 
 def _duration_text(seconds: int) -> str:
@@ -104,11 +130,7 @@ def render_stored_message(
         ),
     }
 
-    def fill(match: "re.Match[str]") -> str:
-        value = values.get(match.group(1))
-        return UNKNOWN_VALUE if value in (None, "") else str(value)
-
-    return _TOKEN.sub(fill, msg)
+    return _fill(msg, values.get)
 
 
 __all__ = ["UNKNOWN_VALUE", "render_message", "render_stored_message"]

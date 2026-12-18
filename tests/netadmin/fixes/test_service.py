@@ -483,6 +483,8 @@ async def test_port_issue_still_reads_its_own_switch_and_is_advisory(store):
     assert dry.rendered == []
     assert dry.manual_action_required is True
     assert "power-cycle" in (dry.advisory or "").lower()
+    # The stored switch name says where to go, not the MAC.
+    assert "Power-cycle PoE on Closet switch, port 5 " in (dry.advisory or "")
 
 
 async def test_site_scoped_issue_without_a_band_is_refused_cleanly(store):
@@ -531,7 +533,7 @@ async def test_advisory_issue_plans_manual_action_only(store, monkeypatch):
     dry = await svc.dry_run(issue_id)
 
     assert dry.manual_action_required is True
-    assert dry.advisory
+    assert (dry.advisory or "").startswith("Office AP, port 5: replace or reseat")
     assert dry.rendered == []
     # A physical fix reads no device and sends nothing.
     assert reader.calls == []
