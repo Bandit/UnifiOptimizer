@@ -6,6 +6,20 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-18
+
+### Added
+
+- Wi-Fi history: the roam-quality, ping-pong and flaky-client rules replayed
+  over every stored event, so the history the first event catch-up backfills is
+  judged rather than only stored. It lists each hour in which a rule would have
+  fired, per client, with the live detectors' thresholds (overrides included),
+  and shows site-wide where roams land (AP and band, and the share that landed
+  10+ dB worse), which APs clients move between, and where disconnects happen.
+  Analysis only: it opens no issues and sends no alerts. On the Offenders page
+  as a third surface, **Wi-Fi history**, and at
+  `GET /api/analytics/wifi-history` (#4).
+
 ## [0.9.0] — 2026-12-18
 
 The first release from the Bandit fork. The headline: an install that connects
@@ -181,7 +195,8 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
-[0.9.0]: https://github.com/Bandit/UnifiOptimizer/compare/37dab8e...main
+[0.9.1]: https://github.com/Bandit/UnifiOptimizer/compare/95905b2...main
+[0.9.0]: https://github.com/Bandit/UnifiOptimizer/compare/37dab8e...95905b2
 [0.8.2]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.0
