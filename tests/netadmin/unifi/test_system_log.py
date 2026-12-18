@@ -153,6 +153,17 @@ def test_render_message_falls_back_for_a_client_and_marks_missing_values() -> No
     assert render_message("plain text", params) == "plain text"
 
 
+def test_a_later_sentence_with_nothing_known_is_dropped() -> None:
+    template = "{CLIENT} left {WLAN}. Data Used: {DATA_UP} (up) / {DATA_DOWN} (down). Bye."
+    params = {"CLIENT": {"id": CLIENT, "name": "Phone"}}
+    # The event sentence keeps its "?"; the data sentence says nothing and goes;
+    # a sentence with no placeholder is never dropped.
+    assert render_message(template, params) == "Phone left ?. Bye."
+    assert render_message("{CLIENT}. {DATA_UP} up.", {}) == "?."
+    both = {**params, "DATA_UP": {"name": "1 MB"}}
+    assert render_message(template, both) == "Phone left ?. Data Used: 1 MB (up) / ? (down). Bye."
+
+
 def test_stored_templates_are_rendered_from_data_and_current_names() -> None:
     roam = (
         "{CLIENT} roamed from {DEVICE_FROM} to {DEVICE_TO}. Connection Info: {WIFI_STATS}. "
@@ -180,7 +191,7 @@ def test_stored_templates_are_rendered_from_data_and_current_names() -> None:
     data = {"user": CLIENT, "ssid": "home", "duration_s": 90_061, "ap": "02:00:00:00:99:99"}
     assert render_stored_message(disconnect, data, names) == (
         f"{CLIENT} disconnected from home. Time Connected: 1d 1h 1m 1s. "
-        "Data Used: ? (up) / ? (down). Last Connected To: 02:00:00:00:99:99 at ? dBm."
+        "Last Connected To: 02:00:00:00:99:99 at ? dBm."
     )
     # A named client wins over its MAC; short durations stay short.
     assert (

@@ -347,6 +347,23 @@ def test_physical_issues_return_advisory_with_empty_steps():
         assert plan.advisory
 
 
+def test_advisories_name_the_device_and_port_or_band():
+    cable = make_finding("wired.bad_cable", port_entity(5))
+    assert plan_fix(cable, parent_name="Hallway Switch").advisory.startswith(
+        "Hallway Switch, Port 5: replace"
+    )
+    # The device snapshot's name stands in; without either, the MAC does.
+    assert plan_fix(cable, device={"name": "Attic Switch"}).advisory.startswith(
+        "Attic Switch, Port 5:"
+    )
+    unnamed = make_finding("wired.bad_cable", port_entity(2, name=""))
+    assert plan_fix(unnamed).advisory.startswith(f"{SW_MAC}, port 2:")
+    mesh = make_finding("wifi.mesh_uplink", radio_entity("na"))
+    assert plan_fix(mesh, parent_name="Attic AP").advisory.startswith("Attic AP 5 GHz:")
+    site = make_finding("net.coverage_hole", rf_entity("2.4"))
+    assert plan_fix(site).advisory.startswith("2.4 GHz RF environment:")
+
+
 def test_unknown_detector_returns_advisory():
     plan = plan_fix(make_finding("wifi.some_new_thing", radio_entity("ng")))
     assert plan.is_advisory

@@ -193,7 +193,20 @@ class FixService:
                 if device is not None:
                     devices[mac] = device
         own = devices.get(device_mac_of(finding.entity.native_id).lower())
-        return plan_fix(finding, device=own, devices=devices, issue_id=issue_id)
+        return plan_fix(
+            finding,
+            device=own,
+            devices=devices,
+            issue_id=issue_id,
+            parent_name=self._parent_name(finding.entity),
+        )
+
+    def _parent_name(self, entity: Entity) -> Optional[str]:
+        """The stored name of the device a port or radio belongs to, if any."""
+        if entity.parent_id is None:
+            return None
+        row = self._store.get_entity(int(entity.parent_id))
+        return (row["name"] or None) if row is not None else None
 
     async def dry_run(self, issue_id: int) -> DryRunResult:
         """Render the exact plan for an issue. Sends nothing, mutates nothing.

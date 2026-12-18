@@ -6,6 +6,8 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-12-19
+
 ### Changed
 
 - The project is now maintained in the Bandit/UnifiOptimizer fork, not
@@ -15,7 +17,16 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   release's wheel. A pip install from a release wheel can still self-upgrade.
   The release workflow publishes a GitHub release with the wheel on a `v*` tag
   instead of publishing to PyPI. The README, the add-on page, the container
-  guide, the architecture notes and the package metadata all point at the fork.
+  guide, the architecture notes and the package metadata all point at the fork (#7).
+
+### Fixed
+
+- A filled-in event message no longer shows a sentence it has no values for:
+  disconnects stored before 0.9.2 read "Data Used: ? (up) / ? (down)", and that
+  sentence is now left out (#6).
+- Cable, mesh-uplink and PoE advice named the port or radio by its MAC-based id
+  (`aa:bb:cc:00:00:02:5`). It now names the device and port, or the device and
+  band (`Hallway Switch, Port 5`, `Attic AP 5 GHz`) (#6).
 
 ## [0.9.2] — 2026-12-18
 
@@ -234,7 +245,8 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
-[0.9.2]: https://github.com/Bandit/UnifiOptimizer/compare/26b796c...main
+[0.9.3]: https://github.com/Bandit/UnifiOptimizer/compare/111b056...v0.9.3
+[0.9.2]: https://github.com/Bandit/UnifiOptimizer/compare/26b796c...111b056
 [0.9.1]: https://github.com/Bandit/UnifiOptimizer/compare/95905b2...26b796c
 [0.9.0]: https://github.com/Bandit/UnifiOptimizer/compare/37dab8e...95905b2
 [0.8.2]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.2
