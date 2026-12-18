@@ -1,4 +1,4 @@
-"""``__version__`` must match what PyPI published, in every install shape.
+"""``__version__`` must match what the release published, in every install shape.
 
 The dashboard shows this so an operator can compare it against the latest release,
 and the update banner compares it too. Two live failures motivated these tests: a

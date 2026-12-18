@@ -14,7 +14,7 @@ Compose build takes about ten seconds on a warm Docker cache.
 From a clone of the repository:
 
 ```bash
-git clone https://github.com/gneitzke/UnifiOptimizer.git
+git clone https://github.com/Bandit/UnifiOptimizer.git
 cd UnifiOptimizer
 docker compose up -d
 ```
@@ -133,7 +133,7 @@ The add-on lives in `addon/`. `repository.yaml` at the repository root is what
 makes the GitHub URL usable as an add-on repository.
 
 1. Settings, Add-ons, Add-on store.
-2. Three-dot menu, Repositories, add `https://github.com/gneitzke/UnifiOptimizer`.
+2. Three-dot menu, Repositories, add `https://github.com/Bandit/UnifiOptimizer`.
 3. Install UnifiOptimizer, then open its Configuration tab and set a host port
    for `8765/tcp`.
 4. Start it and open `http://<home-assistant-host>:<port>/`.
@@ -143,13 +143,15 @@ options table.
 
 ### How it is built
 
-`addon/Dockerfile` installs the published `unifioptimizer` wheel from PyPI at a
-pinned version rather than building from this source tree. The wheel already
-carries the compiled dashboard at `netadmin/_webui/`, so building from source
-would only add Node to the image to rebuild something that is already built.
-The pinned version, `addon/config.yaml`'s `version`, and
-`pyproject.toml`'s `version` are held equal by
-`tests/netadmin/test_container_packaging.py`.
+`addon/Dockerfile` builds the package from this repository at one pinned commit
+(`UNIFIOPTIMIZER_COMMIT`), because the Home Assistant builder only hands the
+build the `addon/` directory. It fetches that commit with git and fails unless
+HEAD is exactly it, builds the dashboard and the wheel in throwaway stages, and
+installs only the wheel, so neither Node nor git nor the source tree reaches the
+image. A commit cannot name itself, so the pin always points at an earlier
+commit on `main` and is bumped after each release. The wheel's version,
+`addon/config.yaml`'s `version`, and `pyproject.toml`'s `version` are held
+equal by `tests/netadmin/test_container_packaging.py`.
 
 `addon/build.yaml` maps each architecture to a Home Assistant Python base image.
 Those are Alpine, so every wheel has to be musllinux. All eleven runtime
@@ -213,6 +215,6 @@ docker run --rm -v /tmp/addon-data:/data -p 127.0.0.1:8765:8765 unifioptimizer-a
 
 ## What none of this changes
 
-`pip install unifioptimizer` still works exactly as before, and the release
-workflow that publishes the wheel is untouched. The container paths are
+Installing the release wheel still works exactly as before, and the release
+workflow that publishes it is untouched. The container paths are
 additions, not a replacement.

@@ -210,6 +210,29 @@ def test_non_editable_direct_url_is_pip_without_self_upgrade() -> None:
     assert info == InstallInfo(method="pip", variant=None, self_upgrade_supported=False)
 
 
+def test_a_wheel_from_this_projects_release_supports_self_upgrade(tmp_path: Path) -> None:
+    """How this project is published: a release wheel's URL in direct_url.json."""
+    release = "https://github.com/Bandit/UnifiOptimizer/releases/download/v1.0.0/x.whl"
+    venv_dir = tmp_path / "venv"
+    venv_dir.mkdir()
+
+    def detect(direct_url: dict) -> InstallInfo:
+        return detect_install_method(
+            env={},
+            **_NO_HIT,
+            distribution=_fake_distribution(direct_url),
+            sys_prefix=str(venv_dir),
+            sys_base_prefix="/usr",
+            posix=True,
+        )
+
+    assert detect({"url": release, "archive_info": {}}).self_upgrade_supported is True
+    # A wheel from anywhere else, or a release URL that is not an archive, is not.
+    other = {"url": "https://example.com/x.whl", "archive_info": {}}
+    assert detect(other).self_upgrade_supported is False
+    assert detect({"url": release}).self_upgrade_supported is False
+
+
 def test_malformed_direct_url_json_is_treated_as_no_direct_url(tmp_path: Path) -> None:
     dist = MagicMock()
     dist.read_text.return_value = "{not json"

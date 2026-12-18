@@ -6,7 +6,7 @@ A single file, ``data/upgrade/journal.json``, that is three things at once:
    runner itself both know whether an upgrade is already in flight, so a second
    click (or a stale browser tab) 409s instead of racing a real one.
 2. **The progress record.** ``GET /api/system/update`` reads it to show
-   ``upgrade_state`` in the banner without touching PyPI or the runner process.
+   ``upgrade_state`` in the banner without touching GitHub or the runner process.
 3. **The restart recipe.** Before spawning the detached runner, the API records
    the *daemon's own* pid, argv, cwd, and environment here -- the runner has no
    other way to know how to stop the old process and respawn the new one with

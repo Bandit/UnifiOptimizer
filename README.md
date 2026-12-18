@@ -8,6 +8,10 @@ proposes a fix you approve and can revert in one click.
 
 Ask it "when did this start" and it answers, because it was watching.
 
+Maintained at [Bandit/UnifiOptimizer](https://github.com/Bandit/UnifiOptimizer), a fork of
+[gneitzke/UnifiOptimizer](https://github.com/gneitzke/UnifiOptimizer). Releases
+are published here as GitHub releases, not on PyPI.
+
 One `pip install`, one Python process, MIT licensed.
 
 ![A walkthrough: the dashboard with an 87/100 health score and six service-level trends, the tracked issue list, then one issue opened to show its evidence, the confounders that were ruled out, and its full lifecycle from detected through fix applied to verified.](docs/img/demo.gif)
@@ -19,8 +23,10 @@ what was ruled out, the fix that was applied, and whether it held.
 
 ## Quick start
 
+Download the wheel from the [latest release](https://github.com/Bandit/UnifiOptimizer/releases/latest), then:
+
 ```bash
-pip install unifioptimizer
+pip install ./unifioptimizer-*-py3-none-any.whl
 
 # see it working on a fictional, PII-free demo network (no controller needed)
 netadmin demo-seed --out data/netadmin-demo.db --now $(( $(date +%s) / 300 * 300 ))
@@ -326,7 +332,7 @@ daemon exists to close.
   on Network 9.x). Read-only controller accounts do not expose the stats and
   events UnifiOptimizer needs.
 - **Node.js 18+** only to build the web UI from a source checkout; the published
-  wheel ships it prebuilt, so `pip install unifioptimizer` needs no Node.js
+  wheel on each release ships it prebuilt, so installing that needs no Node.js
 
 **Get a credential.** On a modern UniFi OS console, create a revocable API key
 (Settings -> Control Plane -> Integrations); on an older or self-hosted
@@ -343,17 +349,17 @@ The full per-console walkthrough, the version requirements, and what to put in
 
 **Install the package**
 
-The published wheel ships the compiled dashboard inside it, so end users need no
-Node.js:
+Download the wheel from the [latest release](https://github.com/Bandit/UnifiOptimizer/releases/latest) and install
+it. It ships the compiled dashboard inside, so you need no Node.js:
 
 ```bash
-pip install unifioptimizer
+pip install ./unifioptimizer-*-py3-none-any.whl
 ```
 
 From a source checkout, build the dashboard once so the daemon can serve it:
 
 ```bash
-git clone https://github.com/gneitzke/UnifiOptimizer.git
+git clone https://github.com/Bandit/UnifiOptimizer.git
 cd UnifiOptimizer
 pip install -e .                 # console script + runtime deps
 python tools/build_web.py        # compile + bundle the dashboard (needs Node 18+)
@@ -394,7 +400,7 @@ apply over HTTP, are in [`docs/CONTAINER.md`](docs/CONTAINER.md).
 
 **Home Assistant add-on**
 
-Add `https://github.com/gneitzke/UnifiOptimizer` under Settings, Add-ons,
+Add `https://github.com/Bandit/UnifiOptimizer` under Settings, Add-ons,
 Add-on store, three-dot menu, Repositories, then install UnifiOptimizer. The
 add-on ships with no port published, so set a host port for `8765/tcp` in its
 Configuration tab before starting it. It stores everything in the add-on's

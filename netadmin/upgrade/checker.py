@@ -1,18 +1,20 @@
-"""PyPI version-check job (docs/ARCHITECTURE.md section 23).
+"""Release version-check job (docs/ARCHITECTURE.md section 23).
 
 A total no-op when ``updates.check`` is false. Otherwise :class:`VersionChecker`
-runs one background task that asks PyPI, once, whether a newer
-``unifioptimizer`` release exists, then keeps asking on ``updates.interval_s``
-(default once a day). The daemon sends nothing else and no one else: one GET to
-``https://pypi.org/pypi/unifioptimizer/json`` with a ``User-Agent`` naming this
-build, nothing in the body, no telemetry, no callback URL.
+runs one background task that asks GitHub, once, whether a newer release of
+this project's repository (:mod:`netadmin.upgrade.source`) exists, then keeps
+asking on ``updates.interval_s``. The daemon sends nothing else and no one
+else: one GET to the repository's ``releases/latest`` API with a
+``User-Agent`` naming this build, nothing in the body, no telemetry, no
+callback URL.
 
 The result is cached in the store's ``app_meta`` table (migration 0007) so a
 restart shows the last known answer immediately instead of "unknown" until the
 next tick, and so the check surviving a crash means the *daemon* restarting
-does not itself trigger a fresh PyPI hit before the configured interval is up.
+does not itself trigger a fresh GitHub hit before the configured interval is up.
 
-A check failure (network down, PyPI unreachable, a malformed response) is
+A check failure (network down, GitHub unreachable or rate-limiting, no release
+published yet, a malformed response) is
 logged once and never raised further: it keeps whatever was last cached,
 degrades nothing on ``/api/health``, and never blocks startup -- the whole
 point of this being a background job instead of a startup dependency.
@@ -32,9 +34,10 @@ from netadmin import __version__
 from netadmin.config import Settings
 from netadmin.logging import get_logger
 from netadmin.store.repository import Repository
+from netadmin.upgrade.source import LATEST_RELEASE_API, version_from_tag
 
 __all__ = [
-    "PYPI_URL",
+    "LATEST_RELEASE_API",
     "SKIP_VERSION_KEY",
     "SNOOZE_UNTIL_KEY",
     "VersionStatus",
@@ -46,7 +49,6 @@ __all__ = [
 
 _log = get_logger("upgrade.checker")
 
-PYPI_URL = "https://pypi.org/pypi/unifioptimizer/json"
 
 _REQUEST_TIMEOUT_S = 5.0
 _FIRST_CHECK_MIN_S = 60.0
@@ -69,7 +71,7 @@ def parse_version(text: str) -> Optional[tuple[int, int, int]]:
 
     Deliberately rejects anything looser (pre-releases, build metadata, a
     fourth segment, non-numeric parts): a malformed or unexpected string from
-    PyPI must never win or lose a version comparison by accident, it must
+    a release tag must never win or lose a version comparison by accident, it must
     simply fail to compare at all.
     """
     parts = text.strip().split(".")
@@ -90,12 +92,12 @@ class VersionStatus:
     latest_version: Optional[str]
     update_available: bool
     checked_ts: Optional[int]
-    # Whether *this* check reached PyPI, distinct from ``checked_ts`` (the last
+    # Whether *this* check reached GitHub, distinct from ``checked_ts`` (the last
     # time any check succeeded). A cache read via ``cached_status()`` or the
     # background loop's own success is always ``checked=True, error=None`` --
     # those represent the last known-good state, not a live attempt. Only
     # ``check_now()``'s exception fallback sets ``checked=False`` and fills in
-    # ``error``, so a caller can tell "PyPI says you're current" from "PyPI was
+    # ``error``, so a caller can tell "GitHub says you're current" from "GitHub was
     # unreachable, here's the stale answer" instead of guessing from whether
     # ``checked_ts`` moved.
     checked: bool = True
@@ -113,7 +115,7 @@ class VersionStatus:
 
 
 class VersionChecker:
-    """Checks PyPI for a newer release on its own schedule; caches in ``app_meta``.
+    """Checks GitHub for a newer release on its own schedule; caches in ``app_meta``.
 
     Built by :func:`build_version_checker` and driven by the daemon lifespan
     exactly like the HA publisher / alert dispatcher: ``start`` is a no-op when
@@ -194,15 +196,20 @@ class VersionChecker:
         """Force a refresh. On any failure: log once, keep the cached result."""
         try:
             resp = await self._client.get(
-                PYPI_URL,
+                LATEST_RELEASE_API,
                 timeout=_REQUEST_TIMEOUT_S,
-                headers={"User-Agent": f"unifioptimizer/{__version__}"},
+                headers={
+                    "User-Agent": f"unifioptimizer/{__version__}",
+                    "Accept": "application/vnd.github+json",
+                },
             )
+            if resp.status_code == 404:
+                raise ValueError("no release has been published yet")
             resp.raise_for_status()
-            data = resp.json()
-            latest = str(data["info"]["version"])
-            if parse_version(latest) is None:
-                raise ValueError(f"unparseable version from PyPI: {latest!r}")
+            tag = resp.json().get("tag_name")
+            latest = version_from_tag(tag)
+            if latest is None or parse_version(latest) is None:
+                raise ValueError(f"unparseable release tag: {tag!r}")
         except Exception as exc:  # noqa: BLE001 - a check failure must never crash the daemon
             _log.warning("version check failed (keeping last known result): %s", exc)
             return replace(self.cached_status(), checked=False, error=str(exc)[:200])

@@ -23,16 +23,18 @@ first:
 4. A source checkout — either the distribution is not installed at all (a
    bare ``PYTHONPATH`` checkout), or it is installed editable
    (``direct_url.json``'s ``dir_info.editable``).
-5. A pip virtualenv install — the distribution is installed, not editable, no
-   ``direct_url.json`` at all (an ordinary wheel from PyPI), and the running
-   interpreter is inside a venv (``sys.prefix != sys.base_prefix``).
+5. A pip virtualenv install — the distribution is installed, not editable, with
+   no ``direct_url.json`` at all (an ordinary index wheel) or one naming a
+   release wheel of this project's repository (:mod:`netadmin.upgrade.source`,
+   how this project is published), and the running interpreter is inside a venv
+   (``sys.prefix != sys.base_prefix``).
 
 ``self_upgrade_supported`` is never a fake button: it is true only when
 detection actually resolved through case 5 (a real, self-detected pip venv)
 *and* that venv's ``sys.prefix`` is writable *and* the platform is POSIX. An
 explicit ``NETADMIN_INSTALL_METHOD=pip`` override, a system-wide (non-venv) pip
-install, or a non-editable ``direct_url.json`` (e.g. a VCS/URL install) are all
-reported as ``pip`` for display purposes but never offer self-upgrade.
+install, or any other non-editable ``direct_url.json`` (a VCS install, a wheel
+from anywhere else) are all reported as ``pip`` for display purposes but never offer self-upgrade.
 """
 
 from __future__ import annotations
@@ -44,6 +46,8 @@ from dataclasses import dataclass
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 from typing import Literal, Mapping, Optional
+
+from netadmin.upgrade.source import REPO_URL
 
 __all__ = ["InstallMethod", "UpdateVariant", "InstallInfo", "detect_install_method"]
 
@@ -99,7 +103,7 @@ def _direct_url_editable(dist: importlib_metadata.Distribution) -> Optional[bool
     """Editable-ness of an installed distribution's ``direct_url.json``.
 
     Returns ``None`` when there is no ``direct_url.json`` at all (the ordinary
-    case for a wheel installed off PyPI); ``True``/``False`` when one is
+    case for a wheel installed from an index); ``True``/``False`` when one is
     present, read from ``dir_info.editable`` (a direct_url with no
     ``dir_info`` -- e.g. a VCS or URL install -- is present but not editable,
     so that is ``False``, not ``None``).
@@ -118,6 +122,22 @@ def _direct_url_editable(dist: importlib_metadata.Distribution) -> Optional[bool
     if not isinstance(dir_info, dict):
         return False
     return bool(dir_info.get("editable", False))
+
+
+def _installed_from_release(dist: importlib_metadata.Distribution) -> bool:
+    """Whether ``direct_url.json`` names a release wheel of this project's repo.
+
+    That is how this project is published (see :mod:`netadmin.upgrade.source`),
+    so such an install is exactly what the self-upgrade runner reinstalls.
+    """
+    try:
+        data = json.loads(dist.read_text("direct_url.json") or "")
+    except Exception:  # noqa: BLE001 - absent or malformed is "not from a release"
+        return False
+    if not isinstance(data, dict) or not isinstance(data.get("archive_info"), dict):
+        return False
+    url = data.get("url")
+    return isinstance(url, str) and url.startswith(f"{REPO_URL}/releases/download/")
 
 
 def _prefix_writable(prefix: str) -> bool:
@@ -190,7 +210,7 @@ def detect_install_method(
         return InstallInfo(method="source", variant=None, self_upgrade_supported=False)
 
     in_venv = sys_prefix != sys_base_prefix
-    if editable is None and in_venv:
+    if (editable is None or _installed_from_release(dist)) and in_venv:
         # Case 5: a real, self-detected pip virtualenv install.
         self_upgrade = is_posix and _prefix_writable(sys_prefix)
         return InstallInfo(method="pip", variant=None, self_upgrade_supported=self_upgrade)

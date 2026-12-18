@@ -1207,14 +1207,14 @@ investigate:
 
 Three supported ways to install the same daemon. No second runtime, no forked
 image: Compose and the Home Assistant add-on are packaging around the process
-section 3 already describes. `pip install unifioptimizer` and the release
-workflow are the reference path and stay untouched by the other two.
+section 3 already describes. The release wheel (a GitHub release asset) and
+the release workflow are the reference path and stay untouched by the other two.
 
 | Path | Artifact | Runs from | Data directory |
 |---|---|---|---|
-| pip | PyPI wheel (bundles `netadmin/_webui/`) | host Python 3.11+ | `NETADMIN_DATA_DIR`, else `./data` |
+| pip | GitHub release wheel (bundles `netadmin/_webui/`) | host Python 3.11+ | `NETADMIN_DATA_DIR`, else `./data` |
 | Docker | `Dockerfile.netadmin`, built locally | `python:3.12-slim` | named volume at `/app/data` |
-| HA add-on | `addon/`, installs the pinned PyPI wheel | HA Python base (Alpine) | Supervisor `/data` |
+| HA add-on | `addon/`, builds the wheel from a pinned commit | HA Python base (Alpine) | Supervisor `/data` |
 
 ### Invariants every container path holds
 
@@ -1317,7 +1317,7 @@ inside a container upgrades nothing real, and a fake "click to update" anywhere
 self-upgrade is not actually possible is exactly the kind of button this
 project refuses to ship (`memory/ux-standards.md`).
 
-**Status:** built end to end. Install-method detection, the PyPI version check
+**Status:** built end to end. Install-method detection, the release version check
 and its cache, the `app_meta` table, the startup schema gate, the
 `GET`/`POST /api/system/update*` routes, the pip self-upgrade runner
 (`netadmin upgrade run`), the Mac mini container deploy's own pre-upgrade
@@ -1341,22 +1341,26 @@ A first-hit-wins ladder, cheapest and most explicit signal first:
    (a bare `PYTHONPATH` checkout), or its `direct_url.json` marks it editable
    (`pip install -e .`).
 5. A pip virtualenv install: the distribution is installed, not editable, has
-   no `direct_url.json` (an ordinary wheel from PyPI), and the interpreter is
+   no `direct_url.json` (an ordinary index wheel) or one naming a release wheel
+   of this repository (how the project is published), and the interpreter is
    running inside a venv (`sys.prefix != sys.base_prefix`).
 
 `self_upgrade_supported` is true only when detection actually resolved through
 case 5 *and* that venv's `sys.prefix` is writable *and* the platform is POSIX.
 An explicit env override, a system-wide (non-venv) pip install, and a
-non-editable `direct_url.json` (a VCS/URL install) all report as `pip` for
+any other non-editable `direct_url.json` (a VCS install, a wheel from elsewhere) all report as `pip` for
 display but never offer self-upgrade. Never a fake button.
 
 ### Version check (`netadmin/upgrade/checker.py`)
 
 One background job, off only when configured off (`updates.check`, default
-true). It sends one `GET https://pypi.org/pypi/unifioptimizer/json` with a
-`User-Agent` naming this build's version, nothing in the body, no telemetry.
+true). It sends one `GET https://api.github.com/repos/Bandit/UnifiOptimizer/releases/latest`
+(the repository is named once, in `netadmin/upgrade/source.py`) with a
+`User-Agent` naming this build's version, nothing in the body, no telemetry,
+and reads the release's `vX.Y.Z` tag. A 404 means no release is published yet
+and counts as a failed check.
 First check lands 60-300 s after the daemon is ready (jittered, so a fleet
-restarting together does not all hit PyPI at once), then again every
+restarting together does not all hit GitHub at once), then again every
 `updates.interval_s` (default 21600 s / six hours; "Check now" in Settings
 bypasses the cadence). A strict `X.Y.Z` tuple
 compare decides `update_available`; anything looser (a pre-release, a stray
@@ -1366,7 +1370,7 @@ The result is cached in a new generic key/value table, `app_meta` (migration
 0007: `key TEXT PRIMARY KEY, value TEXT NOT NULL`), read and written only
 through `Repository.get_app_meta` / `set_app_meta` (section 4's "SQL stays in
 the store module" rule holds here too). A 5 s request timeout and any failure
-(network down, PyPI unreachable, a malformed response) log once, keep the last
+(network down, GitHub unreachable or rate-limiting, a malformed response) log once, keep the last
 cached answer, never raise, never touch `/api/health`'s `status`, and never
 block startup: a version check is background information, not a dependency.
 
@@ -1468,7 +1472,7 @@ dismissal is server-side and survives across browsers and devices, never
 `localStorage`; `skip` always records the *currently advertised* latest
 version (there is nothing else in the request it could sensibly mean), and
 `snooze` reopens the banner after 7 days regardless of whether a newer release
-has since appeared. `POST /api/system/update/check` forces a PyPI re-check
+has since appeared. `POST /api/system/update/check` forces a GitHub re-check
 through the live `VersionChecker` (falling back to the cached result if one
 was never built). `POST /api/system/update/apply` (`{target_version}`) is
 gated **fail-closed exactly like a controller mutation**
@@ -1581,8 +1585,8 @@ enforces server-side:
   button); the add-on's `Settings -> Add-ons -> UnifiOptimizer -> Update`;
   the source checkout's `git pull && bash install.sh`; or, for the one pip
   edge case detection reports as `pip` without self-upgrade support (a
-  system-wide or VCS install), the plain `pip install --upgrade unifioptimizer`
-  a human would run by hand.
+  system-wide or VCS install), `pip install --upgrade <wheel_url>` for the
+  latest release's wheel, a human would run by hand.
 
 Both light and dark themes, like every surface in this project.
 
@@ -1594,7 +1598,7 @@ nothing, ran hours before the release landed, or has never completed. This
 section is where that silence gets a date on it -- the verdict, the age of the
 last *completed* check ("Checked 4h ago", one `RelativeTime` with the exact
 local timestamp on hover), and **Check now**, which calls `POST
-/system/update/check` to ask PyPI immediately, bypassing `updates.interval_s`.
+/system/update/check` to ask GitHub immediately, bypassing `updates.interval_s`.
 It re-checks a version number and nothing else; no upgrade is ever started from
 that button. The POST is token-gated like any other mutation on a configured
 install, so `guarded()` raises the shared just-in-time prompt on a 401 and the
@@ -1603,10 +1607,10 @@ click resumes once a token is entered.
 Its whole reason to exist is not lying about freshness, so three hollow
 verdicts are called out rather than collapsed into "up to date":
 
-- **The forced check never reached PyPI.** `check_now` logs the failure and
+- **The forced check never reached GitHub.** `check_now` logs the failure and
   falls back to the cache, so the endpoint answers **200 with the previous
   result** -- the only signal is that `checked_ts` did not move. When it
-  doesn't, the row reads "Couldn't reach PyPI, so this answer is unverified"
+  doesn't, the row reads "Couldn't reach GitHub, so this answer is unverified"
   and the previous answer is shown underneath, dated and in the past tense.
   (A background check landing in the very same wall-clock second would look
   like a failure here; that errs toward "unverified", which is the safe way to
@@ -1638,4 +1642,4 @@ names the install method (and container variant, when set) off the same
 `useUpdateStatus` data `UpdateBanner` polls, read a second time here rather
 than threaded through props, to keep `Sidebar` a plain presentational
 component. This gives the operator a fast, always-visible way to compare the
-running version against PyPI without opening Settings.
+running version against the latest release without opening Settings.

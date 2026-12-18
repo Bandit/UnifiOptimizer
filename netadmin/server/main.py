@@ -335,10 +335,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         state.mark_unavailable("auto_investigator", exc)
 
     # Self-update version check (section 23 -- foundation only: this phase ships
-    # the background PyPI check and its cache, no API route or UI banner yet).
+    # the background release check and its cache, no API route or UI banner yet).
     # Same contract as the integrations above: off only when configured off
     # (``updates.check=false``), all network I/O in its own background task, so
-    # PyPI being slow or unreachable can never touch the detect cycle or
+    # GitHub being slow or unreachable can never touch the detect cycle or
     # startup. A construction fault is recorded, never fatal.
     try:
         from netadmin.upgrade.checker import build_version_checker

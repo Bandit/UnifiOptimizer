@@ -2,7 +2,7 @@
 ``GET/POST /api/system/update*``.
 
 Fully offline over ``httpx.ASGITransport``: ``detect_install_method`` is
-monkeypatched (no real filesystem/interpreter probing needed), the PyPI version
+monkeypatched (no real filesystem/interpreter probing needed), the release version
 check is simulated by writing directly to ``app_meta`` (mirrors
 ``tests/netadmin/upgrade/test_checker.py``), and ``POST .../apply`` never spawns
 a real subprocess -- ``app.state.upgrade_spawner`` is always a recorder here.
@@ -129,6 +129,7 @@ async def test_get_update_shape_and_defaults(
         "snoozed_until",
         "upgrade_state",
         "release_url",
+        "wheel_url",
     ):
         assert key in body
     assert body["current_version"] == __version__
@@ -142,6 +143,7 @@ async def test_get_update_shape_and_defaults(
     assert body["snoozed_until"] is None
     assert body["upgrade_state"] is None
     assert body["release_url"] is None
+    assert body["wheel_url"] is None
 
 
 @pytest.mark.asyncio
@@ -166,7 +168,11 @@ async def test_get_update_reflects_cached_version_and_release_url(
     assert body["latest_version"] == "9.9.9"
     assert body["update_available"] is True
     assert body["checked_ts"] == 1700000000
-    assert body["release_url"] == "https://pypi.org/project/unifioptimizer/9.9.9/"
+    repo = "https://github.com/Bandit/UnifiOptimizer"
+    assert body["release_url"] == f"{repo}/releases/tag/v9.9.9"
+    assert body["wheel_url"] == (
+        f"{repo}/releases/download/v9.9.9/unifioptimizer-9.9.9-py3-none-any.whl"
+    )
 
 
 @pytest.mark.asyncio
@@ -312,7 +318,7 @@ async def test_check_forces_a_refresh_through_the_live_checker(
 async def test_check_surfaces_a_failed_attempt_without_lying_about_it(
     token_app: object, token_store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A PyPI-unreachable ``check_now()`` returns the stale cache marked
+    """A GitHub-unreachable ``check_now()`` returns the stale cache marked
     ``checked=False`` with an ``error`` -- the router must pass that through
     verbatim rather than re-deriving a fresh (and misleadingly clean) status
     from the cache."""

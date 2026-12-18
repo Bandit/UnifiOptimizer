@@ -7,12 +7,12 @@ import { HowToUpdatePanel, PipUpdateSheet, useUpdateStatus } from '../../layout/
 /**
  * Settings → Software update (docs/ARCHITECTURE.md §23).
  *
- * The daemon asks PyPI on its own cadence and the banner in the app shell only
+ * The daemon asks GitHub on its own cadence and the banner in the app shell only
  * speaks when there is news, which leaves silence ambiguous: no banner reads the
  * same whether the check ran ten minutes ago and found nothing, ran hours before
  * the release landed, or has never completed at all. This section is where that
  * silence gets a date on it — the verdict, when the answer was last *completed*
- * ("Checked 4h ago"), and one control that asks PyPI right now:
+ * ("Checked 4h ago"), and one control that asks GitHub right now:
  *
  *   - Check now — `POST /api/system/update/check`, which bypasses the cadence.
  *     It only ever re-checks a version number; nothing is installed from it. It
@@ -20,23 +20,23 @@ import { HowToUpdatePanel, PipUpdateSheet, useUpdateStatus } from '../../layout/
  *     `api/update.ts` raises the shared just-in-time prompt on a 401.
  *
  * The one thing this must never do is turn a failed check into good news. The
- * endpoint answers **200 with the last cached result** when PyPI is unreachable
+ * endpoint answers **200 with the last cached result** when GitHub is unreachable
  * (`VersionChecker.check_now` logs the failure and falls back), so "did it
- * actually reach PyPI" is read directly off the response's `checked` field
+ * actually reach GitHub" is read directly off the response's `checked` field
  * (Gitea #47) rather than guessed from whether `checked_ts` moved — `checked:
  * false` plus `error` names the failure outright. When it's false, the row
  * says so and the previous answer is labelled as the previous answer. Same
  * rule for the two other ways a verdict can be hollow: no check has ever
  * completed (`latest_version === null`), and a build whose version string
- * PyPI's answer can't be compared against.
+ * GitHub's answer can't be compared against.
  */
 
 type Outcome =
   | { kind: 'idle' }
   | { kind: 'checking' }
-  /** The forced check reached PyPI: `checked === true`. */
+  /** The forced check reached GitHub: `checked === true`. */
   | { kind: 'answered' }
-  /** 200, but `checked === false` — PyPI never answered this attempt. */
+  /** 200, but `checked === false` — GitHub never answered this attempt. */
   | { kind: 'unanswered'; error: string | null }
   /** 401 with the prompt dismissed or the token rejected. */
   | { kind: 'unauthorized' }
@@ -63,7 +63,7 @@ function cachedAnswerClause(status: UpdateStatus): string {
     return `${status.latest_version} was available, and you are on ${status.current_version}`;
   }
   if (comparable(status)) return `${status.current_version} was the latest release`;
-  return `PyPI reported ${status.latest_version}`;
+  return `GitHub reported ${status.latest_version}`;
 }
 
 export function SoftwareUpdateSection() {
@@ -126,7 +126,7 @@ export function SoftwareUpdateSection() {
               Software update
             </span>
             <span className="t-secondary" style={{ color: 'var(--fg-muted)' }}>
-              The daemon asks PyPI for a newer release on a schedule. This asks now,
+              The daemon asks GitHub for a newer release on a schedule. This asks now,
               and installs nothing.
             </span>
           </div>
@@ -154,7 +154,7 @@ export function SoftwareUpdateSection() {
 
           <p className="t-caption" style={{ color: 'var(--fg-muted)' }}>
             {checking ? (
-              'Asking PyPI…'
+              'Asking GitHub…'
             ) : failed ? (
               status.checked_ts === null ? (
                 'No earlier check has completed, so there is nothing to fall back to.'
@@ -219,6 +219,7 @@ export function SoftwareUpdateSection() {
         <HowToUpdatePanel
           method={status.install_method}
           variant={status.variant}
+          wheelUrl={status.wheel_url}
           onClose={() => setSheet('none')}
         />
       )}
@@ -243,7 +244,7 @@ function Verdict({ status, outcome }: { status: UpdateStatus; outcome: Outcome }
   if (outcome.kind === 'unanswered') {
     return (
       <Line color="var(--sev-p3)" icon={<AlertTriangle size={16} />}>
-        Couldn't reach PyPI, so this answer is unverified.
+        Couldn't reach GitHub, so this answer is unverified.
         {outcome.error ? ` (${outcome.error})` : null}
       </Line>
     );
@@ -280,7 +281,7 @@ function Verdict({ status, outcome }: { status: UpdateStatus; outcome: Outcome }
   if (!comparable(status)) {
     return (
       <Line color="var(--sev-p3)" icon={<AlertTriangle size={16} />}>
-        PyPI's latest is {status.latest_version}. This build reports{' '}
+        The latest release on GitHub is {status.latest_version}. This build reports{' '}
         {status.current_version}, which can't be compared against it.
       </Line>
     );

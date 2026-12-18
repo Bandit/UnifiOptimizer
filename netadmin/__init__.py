@@ -15,7 +15,7 @@ from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 
-# The PyPI distribution is "unifioptimizer" (the product name); the import
+# The distribution is "unifioptimizer" (the product name); the import
 # package stays "netadmin" (pyproject.toml explains the split). Deriving
 # __version__ from the installed distribution's own metadata is what keeps it
 # from ever drifting from ``pyproject.toml``'s ``[project].version`` again --

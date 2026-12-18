@@ -11,7 +11,7 @@ from netadmin.config import Settings, UpdatesConfig
 def test_defaults() -> None:
     cfg = UpdatesConfig()
     assert cfg.check is True
-    # Six hours, not the original day: a release sitting on PyPI most of a day
+    # Six hours, not the original day: a release sitting unnoticed most of a day
     # before the banner mentions it reads as the check being broken.
     assert cfg.interval_s == 21_600
 

@@ -350,6 +350,12 @@ def test_happy_path_uses_pip_download_stage_and_swap(
 
     joined = [" ".join(c) for c in calls]
     assert any("pip download" in c and TARGET in c for c in joined)
+    # The wheel comes from the fork's GitHub release, not PyPI.
+    assert any(
+        "pip download unifioptimizer @ https://github.com/Bandit/UnifiOptimizer/releases/download/"
+        f"v{TARGET}/unifioptimizer-{TARGET}-py3-none-any.whl" in c
+        for c in joined
+    )
     assert any("-m venv" in c for c in joined)
     assert any("--no-index" in c and "--upgrade" not in c for c in joined)  # staged install
     assert any("--upgrade" in c and TARGET in c for c in joined)  # live swap

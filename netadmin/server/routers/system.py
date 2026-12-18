@@ -42,13 +42,13 @@ API token, never the MCP token being managed:
 The four ``/system/update*`` routes are the self-update banner's backend
 (ARCHITECTURE.md 23):
 
-* ``GET /system/update`` -- an open read: cached PyPI version-check result,
+* ``GET /system/update`` -- an open read: cached release version-check result,
   detected install method, whether self-upgrade is even possible here, any
   skip/snooze dismissal, and the current upgrade's progress (if one is running or
   just finished).
 * ``POST /system/update/dismiss`` -- ``{mode: skip | snooze}``, persisted in
   ``app_meta`` so the dismissal survives across browsers/devices.
-* ``POST /system/update/check`` -- force a PyPI re-check right now.
+* ``POST /system/update/check`` -- force a release re-check right now.
 * ``POST /system/update/apply`` -- ``{target_version}``, which must equal the
   currently advertised latest (killing a stale-tab race). Fails closed exactly
   like a controller mutation (:func:`netadmin.server.auth.is_system_update_apply`)
@@ -94,6 +94,7 @@ from netadmin.upgrade.journal import (
     read_journal,
     write_journal,
 )
+from netadmin.upgrade.source import release_page_url, wheel_url
 
 _log = get_logger("server.routers.system")
 
@@ -105,8 +106,6 @@ _TOKEN_BYTES = 32
 
 # Snooze duration for POST /system/update/dismiss {mode: "snooze"} (ARCHITECTURE.md 23).
 _SNOOZE_SECONDS = 7 * 86_400
-
-_RELEASE_URL_FMT = "https://pypi.org/project/unifioptimizer/{version}/"
 
 
 @router.get("/health")
@@ -224,7 +223,7 @@ def _update_status_payload(
     ``status`` is only ever passed by :func:`force_check_update`, with the
     :class:`VersionStatus` :meth:`VersionChecker.check_now` just returned --
     the one place ``checked``/``error`` can be non-default, since only that
-    call knows whether *this* attempt reached PyPI. Every other caller reads
+    call knows whether *this* attempt reached GitHub. Every other caller reads
     the cache, which is always the last known-good state (``checked=True``,
     ``error=None``).
     """
@@ -237,9 +236,7 @@ def _update_status_payload(
     skip = store.get_app_meta(SKIP_VERSION_KEY)
     snooze_raw = store.get_app_meta(SNOOZE_UNTIL_KEY)
     snoozed_until = int(snooze_raw) if snooze_raw is not None else None
-    release_url = (
-        _RELEASE_URL_FMT.format(version=status.latest_version) if status.latest_version else None
-    )
+    latest = status.latest_version
     return {
         "current_version": status.current_version,
         "latest_version": status.latest_version,
@@ -253,7 +250,10 @@ def _update_status_payload(
         "skipped_version": skip,
         "snoozed_until": snoozed_until,
         "upgrade_state": _upgrade_state_payload(journal),
-        "release_url": release_url,
+        "release_url": release_page_url(latest) if latest else None,
+        # The release's wheel, for the hand-run pip command on a non-self-updating
+        # pip install (this project is not on PyPI).
+        "wheel_url": wheel_url(latest) if latest else None,
     }
 
 
@@ -286,7 +286,7 @@ async def dismiss_update(request: Request, body: DismissRequest) -> dict[str, An
 
 @router.post("/system/update/check")
 async def force_check_update(request: Request) -> dict[str, Any]:
-    """Force a PyPI re-check right now (ARCHITECTURE.md 23), bypassing the interval."""
+    """Force a release re-check right now (ARCHITECTURE.md 23), bypassing the interval."""
     checker = getattr(request.app.state, "version_checker", None)
     status = await checker.check_now() if checker is not None else None
     return _update_status_payload(request, status=status)

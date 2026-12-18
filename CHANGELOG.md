@@ -6,6 +6,17 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The project is now maintained in the Bandit/UnifiOptimizer fork, not
+  upstream. The update check reads the fork's latest GitHub release instead of
+  PyPI, where `unifioptimizer` is the upstream project's package. The release
+  link opens the GitHub release, and the pip self-upgrade downloads that
+  release's wheel. A pip install from a release wheel can still self-upgrade.
+  The release workflow publishes a GitHub release with the wheel on a `v*` tag
+  instead of publishing to PyPI. The README, the add-on page, the container
+  guide, the architecture notes and the package metadata all point at the fork.
+
 ## [0.9.2] — 2026-12-18
 
 ### Added
