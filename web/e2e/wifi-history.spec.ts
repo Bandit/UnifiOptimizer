@@ -85,6 +85,18 @@ const HISTORY = {
   paths: [{ from_ap: attic, to_ap: hall, roams: 50, bad_roams: 14, bad_share: 0.28 }],
   band_changes: [{ from_radio: 'na', to_radio: 'ng', roams: 40 }],
   disconnects_at: [{ ap: hall, radio: 'ng', disconnects: 30, weak: 12 }],
+  recommendations: [
+    {
+      kind: 'lower_tx_power',
+      priority: 'high',
+      title: 'Lower the transmit power of Hallway AP 2.4 GHz',
+      why: '14 of 50 roams onto it (28%) left the client 10+ dB weaker.',
+      how: 'Step the 2.4 GHz transmit power down one level.',
+      impact: 14,
+      aps: [hall],
+      clients: [],
+    },
+  ],
 };
 
 test('Wi-Fi history replays the stored events per client and per landing radio', async ({ page }) => {
@@ -108,6 +120,9 @@ test('Wi-Fi history replays the stored events per client and per landing radio',
   await expect(page.getByRole('heading', { name: 'Wi-Fi history' })).toBeVisible();
   await expect(page.getByText('Of 120 roams, landed 10+ dB worse')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Window' })).toHaveValue(String(30 * 86400));
+  await expect(page.getByRole('heading', { name: 'Recommendations' })).toBeVisible();
+  await expect(page.getByText('Lower the transmit power of Hallway AP 2.4 GHz')).toBeVisible();
+  await expect(page.getByText('Step the 2.4 GHz transmit power down one level.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Where roams land' })).toBeVisible();
   await expect(page.getByText('28%').first()).toBeVisible();
   await expect(page.getByText('2.4 GHz').first()).toBeVisible();

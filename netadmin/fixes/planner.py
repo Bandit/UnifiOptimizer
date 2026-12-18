@@ -106,11 +106,7 @@ def plan_fix(
     if key == "wired.port_flapping":
         return _plan_poe_power_cycle(finding, device, issue_id)
 
-    return _advisory(
-        finding,
-        issue_id,
-        f"No safe automatic fix for '{key}'. Review the issue evidence and remediate manually.",
-    )
+    return _advisory(finding, issue_id, _manual_guidance(key))
 
 
 # ---------------------------------------------------------------------------- #
@@ -502,6 +498,25 @@ def _plan_poe_power_cycle(
 # ---------------------------------------------------------------------------- #
 # Helpers
 # ---------------------------------------------------------------------------- #
+def _manual_guidance(key: str) -> str:
+    """What to do by hand: the detector's own fix guidance from the catalog.
+
+    The playbook's ``fix_guidance`` is the same remediation the report's
+    recommendations use, so an issue page and the report never disagree. A
+    detector without one gets an honest note that names it.
+    """
+    from netadmin.detect.catalog import DEFAULT_CATALOG  # catalog imports detectors
+
+    try:
+        playbook = DEFAULT_CATALOG.get(key).playbook
+    except KeyError:
+        playbook = None
+    guidance = (playbook.fix_guidance if playbook else "").strip()
+    if guidance:
+        return f"No automatic fix for this one. Recommended: {guidance}"
+    return f"No safe automatic fix for '{key}'. Review the issue evidence and remediate manually."
+
+
 def _advisory(finding: Finding, issue_id: Optional[int], note: str) -> FixPlan:
     """A step-less plan: manual action required, with a human-readable note."""
     return FixPlan(

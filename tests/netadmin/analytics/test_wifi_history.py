@@ -291,3 +291,92 @@ def test_wifi_history_reads_the_store_and_names_consoles_as_aps(repo: Repository
     assert out["landing"][0]["ap"] == {"entity_id": 3, "mac": CONSOLE, "name": "Console"}
     assert out["events"]["roams"] == 2
     assert (out["start_ts"], out["end_ts"]) == (T0 - 10, T0 + 3600)
+
+
+# --------------------------------------------------------------------------- #
+# recommendations
+# --------------------------------------------------------------------------- #
+def _kinds(out: dict[str, Any]) -> list[str]:
+    return [r["kind"] for r in out["recommendations"]]
+
+
+def test_a_radio_that_leaves_clients_worse_off_gets_a_tx_power_recommendation() -> None:
+    # 12 roams onto Hallway 2.4 GHz, 6 landing 20 dB worse (50%) and at -80 dBm.
+    rows = [
+        roam(T0 + i * 7200, -60, -80 if i % 2 else -58, frm=ATTIC, to=HALL, radio="ng")
+        for i in range(12)
+    ]
+    (rec,) = run(rows)["recommendations"]
+    assert rec["kind"] == "lower_tx_power" and rec["priority"] == "high"
+    assert rec["title"] == "Lower the transmit power of Hallway 2.4 GHz"
+    assert "6 of 12 roams onto it (50%)" in rec["why"] and "6 landed at -75 dBm" in rec["why"]
+    assert "minimum RSSI" in rec["how"]
+    assert rec["aps"][0]["name"] == "Hallway"
+
+
+def test_small_or_mostly_good_radios_get_no_recommendation() -> None:
+    few = [roam(T0 + i * 7200, -55, -80, to=CONSOLE) for i in range(6)]  # under 10 roams
+    mostly_good = [roam(T0 + i * 7200, -60, -80 if i < 3 else -60) for i in range(20)]  # 15%
+    assert run(few)["recommendations"] == []
+    assert run(mostly_good)["recommendations"] == []
+    assert run([])["recommendations"] == []
+
+
+def test_pingpong_clients_on_one_ap_pair_are_grouped_and_point_at_the_flagged_radio() -> None:
+    rows = []
+    for h in range(4):  # 4 ping-pong hours each, Hallway <-> Attic
+        for i in range(6):
+            frm, to = (HALL, ATTIC) if i % 2 else (ATTIC, HALL)
+            rows.append(roam(T0 + h * 7200 + i * 300, -60, -60, frm=frm, to=to))
+            rows.append(
+                roam(
+                    T0 + h * 7200 + i * 300 + 5, -60, -60, entity_id=20, user=PHONE, frm=frm, to=to
+                )
+            )
+    # ...and Hallway 2.4 GHz leaves clients worse off.
+    rows += [
+        roam(T0 + 90_000 + i * 7200, -55, -80, frm=ATTIC, to=HALL, radio="ng") for i in range(10)
+    ]
+    recs = run(rows)["recommendations"]
+    assert _kinds({"recommendations": recs})[:2] == ["lower_tx_power", "pingpong"]
+    pp = recs[1]
+    assert pp["title"] == "Laptop and Phone ping-pong between Attic and Hallway"
+    assert "Start with Hallway 2.4 GHz, the radio flagged above." in pp["how"]
+    assert "Roaming Assistant (802.11k/v)" in pp["how"]
+    assert {c["name"] for c in pp["clients"]} == {"Laptop", "Phone"}
+
+
+def test_pingpong_names_at_most_three_clients() -> None:
+    rows = []
+    for n in range(5):
+        for h in range(3):
+            for i in range(5):
+                frm, to = (HALL, ATTIC) if i % 2 else (ATTIC, HALL)
+                rows.append(
+                    roam(
+                        T0 + h * 7200 + i * 300 + n,
+                        -60,
+                        -60,
+                        entity_id=100 + n,
+                        user=f"02:00:00:00:01:{n:02x}",
+                        frm=frm,
+                        to=to,
+                    )
+                )
+    (pp,) = run(rows)["recommendations"]
+    assert pp["title"].endswith("and 2 more ping-pong between Attic and Hallway")
+    assert pp["priority"] == "high"  # 15 hours in all
+
+
+def test_band_drops_and_flaky_clients() -> None:
+    drops = [roam(T0 + i * 4000, -60, -60, radio="ng", prev_radio="na") for i in range(25)]
+    weak = [disconnect(T0 + i * 60, rssi=-82) for i in range(10)]
+    strong = [disconnect(T0 + i * 60, entity_id=20, user=PHONE, rssi=-50) for i in range(10)]
+    recs = {r["kind"]: r for r in run(drops)["recommendations"]}
+    assert recs["band_steering"]["title"] == "Keep capable clients on 5 GHz"
+    assert "25 roams (100% of all roams)" in recs["band_steering"]["why"]
+    flaky = run(weak + strong)["recommendations"]
+    assert [r["kind"] for r in flaky] == ["flaky_client", "flaky_client"]
+    by_name = {r["clients"][0]["name"]: r for r in flaky}
+    assert "this is coverage" in by_name["Laptop"]["how"]
+    assert "look at the device" in by_name["Phone"]["how"]

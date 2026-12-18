@@ -12,7 +12,13 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Query, Request
 
-from netadmin.server.serialize import decode_json, entity_ref_map, get_store
+from netadmin.server.serialize import (
+    decode_json,
+    entity_ref_map,
+    event_message,
+    get_store,
+    mac_names,
+)
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -47,20 +53,22 @@ async def list_events(
                 ref_ids.add(int(r[col]))
     refs = entity_ref_map(store, ref_ids)
 
+    names = mac_names(store) if rows else {}
     events = []
     for r in rows:
         eid = r["entity_id"]
+        data = decode_json(r["data"], {})
         rid = r["related_entity_id"]
         events.append(
             {
                 "id": int(r["id"]),
                 "ts": int(r["ts"]),
                 "key": r["key"],
-                "msg": r["msg"],
+                "msg": event_message(r["msg"], data, names),
                 "native_id": r["native_id"],
                 "entity": refs.get(int(eid)) if eid is not None else None,
                 "related_entity": refs.get(int(rid)) if rid is not None else None,
-                "data": decode_json(r["data"], {}),
+                "data": data,
             }
         )
     return {"events": events, "count": len(events)}

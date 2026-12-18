@@ -33,7 +33,14 @@ from netadmin.analytics.offenders import (
     rank_offenders,
 )
 from netadmin.domain.types import EntityType
-from netadmin.server.serialize import decode_json, entity_ref, entity_ref_map, get_store
+from netadmin.server.serialize import (
+    decode_json,
+    entity_ref,
+    entity_ref_map,
+    event_message,
+    get_store,
+    mac_names,
+)
 from netadmin.store.repository import Repository
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
@@ -202,12 +209,13 @@ async def get_client(request: Request, entity_id: int) -> dict[str, Any]:
     events = store.query_events(entity_id=entity_id, limit=_JOURNEY_LIMIT)
     ref_ids = {int(e["related_entity_id"]) for e in events if e["related_entity_id"] is not None}
     refs = entity_ref_map(store, ref_ids)
+    names = mac_names(store) if events else {}
     detail["journey"] = [
         {
             "id": int(e["id"]),
             "ts": int(e["ts"]),
             "key": e["key"],
-            "msg": e["msg"],
+            "msg": event_message(e["msg"], decode_json(e["data"], {}), names),
             "related_entity": (
                 refs.get(int(e["related_entity_id"]))
                 if e["related_entity_id"] is not None
