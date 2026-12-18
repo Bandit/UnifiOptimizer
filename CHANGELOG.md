@@ -6,8 +6,50 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-18
+
+The first release from the Bandit fork. The headline: an install that connects
+with only an API key now gets client roam, connect and disconnect history on
+Network 9+ consoles, where it previously had none.
+
+### Added
+
+- Client events from the Network v2 system-log. Network 9+ removed `stat/event`,
+  and `list/event` will not answer a GET, so an API-key-only install had no
+  event history and the roam-quality, ping-pong and flaky-client detectors saw
+  nothing. Event catch-up now falls back to `v2 system-log/all`, a search the
+  console serves to an API key. It is the one POST the collector may send: an
+  allowlisted read query, with every other non-GET still refused. The first
+  catch-up backfills everything the console retains (about 9 days on a UDR7).
+- `wifi.roam_quality` judges a roam by the controller's own before/after signal
+  when the event carries it (the system-log records both on every roam), and
+  falls back to settled polled RSSI otherwise.
+- Home Assistant add-on: a `gateway_ip` option for the DNS and round-trip probe
+  target, and the dashboard port is published by default.
+
+### Changed
+
+- The add-on builds from the fork's source at a pinned commit instead of
+  installing a wheel from PyPI.
+- `events_catchup` reports `unavailable` instead of Healthy when a console
+  serves no event log, and the settings page explains the WebSocket and event
+  states with tooltips.
+- The setup instructions point to Integrations (the plug icon) in the Network
+  app's sidebar, where current versions keep API keys.
+- The test suite runs in about 35 seconds instead of about 24 minutes, in
+  parallel with `pytest-xdist`. Tests no longer render rich tracebacks or write
+  log files into the checkout.
+
 ### Fixed
 
+- The add-on was dropped from the Home Assistant store because `image` and
+  `codenotary` were set to null in its config.
+- `wired.bad_cable` reported a cable fault on unplugged ports: a UDR7 reports an
+  empty SFP+ cage or an unused port as link down at 10 Mbps, which read as a
+  10G or 2.5G port downshifted to 10 Mbps. Ports with no link are skipped.
+- `infra.device_down` raised a P1 "gateway probe target is down" on healthy
+  sites, by judging the prober's synthetic placeholder gateway, which is never
+  polled once the real gateway is found.
 - `/api/health` and the web UI stopped answering for about 36 seconds every
   5 minutes on a large store. The `baseline` analysis pass ran its database work
   on the event-loop thread the API server shares, so every request waited for the
@@ -139,6 +181,7 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
+[0.9.0]: https://github.com/Bandit/UnifiOptimizer/compare/37dab8e...main
 [0.8.2]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.0

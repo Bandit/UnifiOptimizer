@@ -62,7 +62,7 @@ RUN set -eu \
 # --------------------------------------------------------------------------- #
 FROM ${BUILD_FROM} AS wheel
 
-ARG NETADMIN_VERSION=0.8.2
+ARG NETADMIN_VERSION=0.9.0
 
 COPY --from=web /src /src
 # A missing wheel under this exact name means pyproject.toml's version moved
@@ -88,7 +88,7 @@ ENV NETADMIN_DATA_DIR=/data \
 
 # Kept in lockstep with addon/config.yaml and pyproject.toml (a test enforces
 # it); stage 2 fails if the pinned commit's package has a different version.
-ARG NETADMIN_VERSION=0.8.2
+ARG NETADMIN_VERSION=0.9.0
 
 # --no-cache keeps the wheel cache out of the layer. --only-binary=:all: is the
 # guard that matters on musl: it fails loudly if any dependency lacks a
