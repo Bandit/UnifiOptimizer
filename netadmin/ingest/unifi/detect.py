@@ -158,8 +158,15 @@ class Playbook:
 # The Network-app API key lives in the same place across every UniFi OS console;
 # only the "how do I reach this console's UI" first step differs. These shared
 # fragments keep the per-kind entries honest and DRY.
+#
+# Where Integrations sits depends on the version: current UniFi OS / Network
+# (seen on Network 11.1 on a UDR7) puts it in the Network app's left-hand
+# sidebar, and Settings -> Control Plane no longer has it; earlier 9.x/10.x
+# builds keep it under Settings -> Control Plane. The step names both.
 _APIKEY_TAIL = (
-    "In the Network application, open Settings -> Control Plane -> Integrations.",
+    "In the Network application, open Integrations (the plug icon) from the "
+    "left-hand sidebar (on older versions: Settings -> Control Plane -> "
+    "Integrations).",
     "Click Create API Key, name it (e.g. 'unifioptimizer'), and copy the key — "
     "it is shown only once, at creation.",
 )
@@ -556,8 +563,8 @@ def format_console_report(info: ConsoleInfo, host: str) -> str:
             "API keys need Network 9.0+ (UniFi OS 4.x)."
         )
         lines.append(
-            "              If Settings has no Integrations screen, update the "
-            "console and re-run detect."
+            "              If you cannot find Integrations in the sidebar or "
+            "under Settings, update the console and re-run detect."
         )
     lines.append("")
 

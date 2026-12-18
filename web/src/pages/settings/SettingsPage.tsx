@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { PlayCircle } from 'lucide-react';
+import { Info, PlayCircle } from 'lucide-react';
 import { Button, Card, EmptyState, Skeleton } from '../../components/ui';
 import { useHealth, type Health, type JobHealth } from '../../api';
 import { startTour } from '../onboarding';
@@ -148,19 +148,67 @@ function PhasePlaceholder({ note }: { note: string }) {
   );
 }
 
+// Notes for states that look alarming but are expected. The controller's live
+// event WebSocket reports `unsupported` when the daemon only has an API key:
+// UniFi accepts an API key for the handshake but sends no event frames, and the
+// socket needs a cookie (username/password) session. Events still arrive via
+// the REST `events_catchup` job, so nothing is lost but immediacy. The backend
+// still counts this as degraded (runtime.health), so the Status row explains
+// itself when that is the only reason.
+const WS_API_KEY_ONLY_NOTE =
+  "Expected with API-key-only connectivity: UniFi's live event WebSocket " +
+  'needs a username/password session. Events still arrive every 5 minutes ' +
+  'via events_catchup.';
+
+function jobNote(j: JobHealth): string | undefined {
+  return j.job === 'ws' && j.last_error === 'unsupported' ? WS_API_KEY_ONLY_NOTE : undefined;
+}
+
+function websocketNote(health: Health): string | undefined {
+  return health.websocket.state === 'unsupported' ? WS_API_KEY_ONLY_NOTE : undefined;
+}
+
+// Explain "Degraded" only when the unsupported WebSocket is its sole cause: no
+// other job stale/failing, every component ok, and no alert channel failing.
+function statusNote(health: Health): string | undefined {
+  if (health.status !== 'degraded' || health.websocket.state !== 'unsupported') return undefined;
+  const otherJobBad = health.jobs.some(
+    (j) => j.job !== 'ws' && (j.status === 'stale' || j.status === 'failing'),
+  );
+  const componentBad = Object.values(health.components ?? {}).some((s) => s !== 'ok');
+  const alertBad = (health.alerts?.channels ?? []).some((c) => c.status === 'failing');
+  if (otherJobBad || componentBad || alertBad) return undefined;
+  return `Degraded only because the live event WebSocket is unsupported. ${WS_API_KEY_ONLY_NOTE}`;
+}
+
+function NoteIcon({ note }: { note: string | undefined }) {
+  if (!note) return null;
+  return <Info size={13} aria-label={note} role="img" style={{ color: 'var(--fg-muted)' }} />;
+}
+
 function SystemSection({ health }: { health: Health }) {
   const dbName = health.db.path === 'UNKNOWN' ? 'UNKNOWN' : health.db.path.split(/[/\\]/).pop();
   const byType = Object.entries(health.entities.by_type ?? {});
   return (
     <Card pad="none">
       <Row label="Status">
-        <StatusDot status={health.status} />
+        <span className="inline-flex items-center gap-1.5" title={statusNote(health)}>
+          <StatusDot status={health.status} />
+          <NoteIcon note={statusNote(health)} />
+        </span>
       </Row>
       <Row label="Uptime">
         <span className="tnum">{formatUptime(health.uptime_s)}</span>
       </Row>
       <Row label="WebSocket">
-        <span style={{ color: 'var(--fg)' }}>{health.websocket.state}</span>
+        <span
+          className="inline-flex items-center gap-1.5"
+          style={{ color: 'var(--fg)' }}
+          title={websocketNote(health)}
+        >
+          {health.websocket.state}
+          <NoteIcon note={websocketNote(health)} />
+        </span>
         {health.websocket.detail && (
           <span className="t-caption ml-2" style={{ color: 'var(--fg-subtle)' }}>
             {health.websocket.detail}
@@ -214,28 +262,32 @@ function CadencesSection({ jobs }: { jobs: JobHealth[] }) {
         <span className="text-right">Last success</span>
         <span className="text-right">State</span>
       </div>
-      {jobs.map((j) => (
-        <div
-          key={j.job}
-          className="grid px-4 py-2.5 items-center"
-          style={{
-            gridTemplateColumns: '1fr 120px 120px 100px',
-            gap: 12,
-            borderBottom: '1px solid var(--hairline)',
-          }}
-        >
-          <span style={{ color: 'var(--fg)' }}>{j.job}</span>
-          <span className="text-right tnum t-secondary" style={{ color: 'var(--fg-muted)' }}>
-            {formatCadence(j.interval_s)}
-          </span>
-          <span className="text-right tnum t-secondary" style={{ color: 'var(--fg-muted)' }}>
-            {formatAge(j.last_success_age_s)}
-          </span>
-          <span className="flex justify-end">
-            <StatusDot status={j.status} />
-          </span>
-        </div>
-      ))}
+      {jobs.map((j) => {
+        const note = jobNote(j);
+        return (
+          <div
+            key={j.job}
+            className="grid px-4 py-2.5 items-center"
+            style={{
+              gridTemplateColumns: '1fr 120px 120px 100px',
+              gap: 12,
+              borderBottom: '1px solid var(--hairline)',
+            }}
+          >
+            <span style={{ color: 'var(--fg)' }}>{j.job}</span>
+            <span className="text-right tnum t-secondary" style={{ color: 'var(--fg-muted)' }}>
+              {formatCadence(j.interval_s)}
+            </span>
+            <span className="text-right tnum t-secondary" style={{ color: 'var(--fg-muted)' }}>
+              {formatAge(j.last_success_age_s)}
+            </span>
+            <span className="flex justify-end items-center gap-1.5" title={note}>
+              <StatusDot status={j.status} />
+              <NoteIcon note={note} />
+            </span>
+          </div>
+        );
+      })}
     </Card>
   );
 }

@@ -19,6 +19,7 @@ regresses:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -178,17 +179,15 @@ def test_addon_config_has_required_supervisor_keys(addon):
     assert addon["slug"] == "unifioptimizer"
 
 
-def test_addon_declares_the_port_unpublished(addon):
-    """Home Assistant publishes a mapped port on every interface, with no
-    loopback option. Reads are unauthenticated, so the default has to be null
-    and the user has to opt in from the Configuration tab."""
+def test_addon_publishes_the_dashboard_port_by_default(addon):
+    """The port is mapped to the same host port by default so the dashboard is
+    reachable without a manual mapping. Home Assistant publishes it on every
+    interface and reads are unauthenticated, so the port description has to
+    keep saying so."""
     ports = addon["ports"]
-    assert f"{DAEMON_PORT}/tcp" in ports
-    assert ports[f"{DAEMON_PORT}/tcp"] is None, (
-        "a non-null default port publishes the unauthenticated API on the LAN "
-        "the moment the add-on starts"
-    )
-    assert addon["ports_description"][f"{DAEMON_PORT}/tcp"]
+    assert ports[f"{DAEMON_PORT}/tcp"] == DAEMON_PORT
+    description = addon["ports_description"][f"{DAEMON_PORT}/tcp"]
+    assert "unauthenticated" in description
 
 
 def test_addon_ingress_is_off_until_the_spa_supports_a_base_path(addon):
@@ -237,12 +236,47 @@ def test_addon_run_maps_mcp_token_behind_a_has_value_guard():
     assert "export NETADMIN_MCP_TOKEN" in run
 
 
+def test_addon_config_has_gateway_ip_option(addon):
+    """gateway_ip feeds the DNS/RTT probes; empty keeps auto-discovery, and the
+    schema otherwise only accepts a dotted IPv4 address (dnspython needs an IP
+    resolver)."""
+    assert addon["options"]["gateway_ip"] == ""
+    schema = addon["schema"]["gateway_ip"]
+    assert schema.startswith("match(") and schema.endswith(")?")
+    pattern = re.compile(schema[len("match(") : -len(")?")])
+    assert pattern.fullmatch("192.168.8.1")
+    # The shipped default is "", and Supervisor validates it against this
+    # pattern too: rejecting it would make the add-on's own defaults invalid.
+    assert pattern.fullmatch(addon["options"]["gateway_ip"])
+    for bad in ("router.local", "192.168.8", "192.168.8.1/24"):
+        assert not pattern.fullmatch(bad), bad
+
+
+def test_addon_run_maps_gateway_ip_behind_a_has_value_guard():
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert "bashio::config.has_value 'gateway_ip'" in run
+    assert "export PROBE__GATEWAY_IP" in run
+
+
+def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
+    """run.sh's PROBE__GATEWAY_IP must land on Settings.probe.gateway_ip, or the
+    add-on option silently does nothing."""
+    from netadmin.config import Settings
+
+    monkeypatch.setenv("PROBE__GATEWAY_IP", "192.168.8.1")
+    assert Settings(_env_file=None).probe.gateway_ip == "192.168.8.1"
+
+
 def test_addon_dockerfile_installs_a_pinned_published_wheel():
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text
+    # The exact wheel is downloaded alone and its sha256 checked before install;
     # [mcp] installs the optional MCP SDK too (docs/MCP_SERVER.md) so /mcp works
-    # out of the box; the version pin itself must still be exact.
-    assert 'unifioptimizer[mcp]==${NETADMIN_VERSION}"' in text
+    # out of the box.
+    assert "--no-deps" in text and '"unifioptimizer==${NETADMIN_VERSION}"' in text
+    assert re.search(r"^ARG NETADMIN_WHEEL_SHA256=[0-9a-f]{64}$", text, re.M)
+    assert '${NETADMIN_WHEEL_SHA256}  /tmp/wheels/${wheel}" | sha256sum -c -' in text
+    assert '"/tmp/wheels/${wheel}[mcp]"' in text
     # On musl a missing wheel would otherwise start a source build in an image
     # with no toolchain. Fail the build instead.
     assert "--only-binary=:all:" in text

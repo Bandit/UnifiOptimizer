@@ -62,9 +62,19 @@ if bashio::config.has_value 'controller_api_key'; then
   export UNIFI_API_KEY
 fi
 
+# The DNS and round-trip probes' target (netadmin/config.py ProbeConfig, read
+# from the environment with "__" as the nesting delimiter). Auto-discovery from
+# the gateway entity never yields an address in 0.8.2 -- the gateway's own IP is
+# not recorded -- so without this the gateway probes never run. The DNS probe
+# uses the same address as its resolver unless probe.gateway_resolver is set.
+if bashio::config.has_value 'gateway_ip'; then
+  PROBE__GATEWAY_IP="$(bashio::config 'gateway_ip')"
+  export PROBE__GATEWAY_IP
+fi
+
 bashio::log.info "Starting UnifiOptimizer, data directory ${NETADMIN_DATA_DIR}"
 
 # 0.0.0.0 binds inside the add-on's own network namespace only. Whether that is
 # reachable from the LAN is decided entirely by the port mapping in the add-on
-# Configuration tab, which defaults to unmapped.
+# Network settings, which config.yaml maps to host port 8765 by default.
 exec netadmin daemon --host 0.0.0.0 --port 8765

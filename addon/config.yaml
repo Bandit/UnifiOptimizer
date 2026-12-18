@@ -12,9 +12,11 @@ name: UnifiOptimizer
 version: "0.8.2"
 slug: unifioptimizer
 description: Keeps the UniFi history your controller throws away and turns it into tracked, root-caused issues.
-url: https://github.com/gneitzke/UnifiOptimizer
-image: null # built locally from ./Dockerfile; no registry image is published yet
-codenotary: null
+url: https://github.com/Bandit/UnifiOptimizer
+# No `image:` key, on purpose: with it absent the Supervisor builds the add-on
+# locally from ./Dockerfile (no registry image is published). It must be
+# omitted, not set to null -- the Supervisor validates `image` as a non-empty
+# string and silently drops the whole add-on from the store if it is null.
 
 arch:
   - amd64
@@ -40,19 +42,20 @@ boot: auto
 ingress: false
 panel_icon: mdi:wifi-cog
 
-# Declared but UNPUBLISHED by default (null). GET reads on the API are open by
-# design once configured (docs/ARCHITECTURE.md 18.1) and Home Assistant
-# publishes a mapped add-on port on every interface, with no loopback-only
-# option, so defaulting to a live port would put the whole inventory on the
-# LAN. State-changing routes already fail closed without `api_token`, and
-# `/mcp` (18.3) is separately gated by `mcp_token` below -- 404 when unset, 401
-# on a wrong or missing bearer -- but neither of those makes the read surface
-# above safe to publish by default. Set a host port in the add-on
-# Configuration tab when you have decided that is what you want.
+# PUBLISHED on host port 8765 by default, so the dashboard is reachable at
+# http://<home-assistant-host>:8765/ as soon as the add-on starts, with no
+# manual port mapping. Trade-off: Home Assistant publishes a mapped add-on port
+# on every interface (there is no loopback-only option), and GET reads on the
+# API are open by design once configured (docs/ARCHITECTURE.md 18.1), so the
+# whole inventory is readable by anything on the LAN. State-changing routes
+# still fail closed without `api_token`, and `/mcp` (18.3) is separately gated
+# by `mcp_token` below -- 404 when unset, 401 on a wrong or missing bearer.
+# Change the host port in the add-on's Network settings if 8765 is taken, or
+# clear it to stop publishing the port.
 ports:
-  8765/tcp: null
+  8765/tcp: 8765
 ports_description:
-  8765/tcp: Dashboard and read-only API. Reads are unauthenticated; /mcp is separately token-gated (401/404). Only map this on a network you trust.
+  8765/tcp: Dashboard and read-only API. Reads are unauthenticated; /mcp is separately token-gated (401/404). Clear this on a network you do not trust.
 
 # /data is the add-on's own persistent directory, provided by the Supervisor and
 # preserved across add-on updates. run.sh points NETADMIN_DATA_DIR at it, so
@@ -70,9 +73,16 @@ options:
   mcp_token: ""
   controller_host: ""
   controller_api_key: ""
+  gateway_ip: ""
 schema:
   log_level: list(debug|info|warning|error)
   api_token: password?
   mcp_token: password?
   controller_host: str?
   controller_api_key: password?
+  # Your router's LAN IPv4 address (e.g. 192.168.1.1), the target of the DNS
+  # and round-trip probes. Needed because 0.8.2 never records a UniFi gateway's
+  # own IP, so the probes' auto-discovery finds no address and they idle
+  # (probe.dns / probe.gw_rtt show "never"). Empty keeps auto-discovery; the
+  # pattern must accept "" because that is the shipped default above.
+  gateway_ip: match(^((\d{1,3}\.){3}\d{1,3})?$)?
