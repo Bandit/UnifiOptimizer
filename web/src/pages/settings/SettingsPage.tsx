@@ -152,16 +152,30 @@ function PhasePlaceholder({ note }: { note: string }) {
 // event WebSocket reports `unsupported` when the daemon only has an API key:
 // UniFi accepts an API key for the handshake but sends no event frames, and the
 // socket needs a cookie (username/password) session. Events still arrive via
-// the REST `events_catchup` job, so nothing is lost but immediacy. The backend
-// still counts this as degraded (runtime.health), so the Status row explains
-// itself when that is the only reason.
+// the REST `events_catchup` job (on Network 9+ from the v2 system-log), so
+// nothing is lost but immediacy. The backend still counts this as degraded
+// (runtime.health), so the Status row explains itself when that is the only
+// reason.
 const WS_API_KEY_ONLY_NOTE =
   "Expected with API-key-only connectivity: UniFi's live event WebSocket " +
-  'needs a username/password session. Events still arrive every 5 minutes ' +
-  'via events_catchup.';
+  'needs a username/password session. Client connects, disconnects and roams ' +
+  "are still read from the controller's event log every 5 minutes by " +
+  'events_catchup, so they arrive up to 5 minutes late.';
+
+// `events_catchup` fails with `unavailable: ...` when the console serves no
+// event log at all (collector.JobUnavailable): not a fault to chase, but the
+// roam/disconnect detectors have nothing to work from.
+const EVENTS_UNAVAILABLE_NOTE =
+  'This controller offers no event log the app can read, so roam and ' +
+  'disconnect detection has no data. Adding a username/password lets the live ' +
+  'event WebSocket supply events instead.';
 
 function jobNote(j: JobHealth): string | undefined {
-  return j.job === 'ws' && j.last_error === 'unsupported' ? WS_API_KEY_ONLY_NOTE : undefined;
+  if (j.job === 'ws' && j.last_error === 'unsupported') return WS_API_KEY_ONLY_NOTE;
+  if (j.job === 'events_catchup' && (j.last_error ?? '').startsWith('unavailable:')) {
+    return EVENTS_UNAVAILABLE_NOTE;
+  }
+  return undefined;
 }
 
 function websocketNote(health: Health): string | undefined {

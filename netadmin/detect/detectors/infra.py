@@ -129,6 +129,26 @@ class ControllerDownDetector:
         ]
 
 
+# native_id prefix of the synthetic GATEWAY the prober creates when
+# ``probe.gateway_ip`` is set before (or without) a real gateway entity; mirrors
+# ``_PROBE_TARGET_PREFIX`` in ingest/factory.py (detectors may not import ingest).
+_PROBE_TARGET_PREFIX = "probe_target:"
+
+
+def _is_probe_target(entity: Entity) -> bool:
+    """True for the prober's synthetic gateway, which no poll ever refreshes.
+
+    It is a place to hang probe samples, not a managed device: once a real
+    gateway appears the prober moves to it and this row goes quiet for good, so
+    judging it by last-seen raised a P1 "probe target is down" on a healthy site
+    within a minute of first start.
+    """
+    if str(entity.native_id or "").startswith(_PROBE_TARGET_PREFIX):
+        return True
+    meta = entity.meta or {}
+    return meta.get("synthetic") is True or meta.get("role") == "probe_target"
+
+
 class DeviceDownDetector:
     """``infra.device_down`` — an infra device is offline -> P1 (per device).
 
@@ -176,7 +196,7 @@ class DeviceDownDetector:
         unknown_devices: set[int] = set()
         for etype in DEVICE_TYPES:
             for entity in ctx.entities(etype):
-                if entity.entity_id is None:
+                if entity.entity_id is None or _is_probe_target(entity):
                     continue
                 evidence, event_frozen = self._down_evidence(
                     ctx,

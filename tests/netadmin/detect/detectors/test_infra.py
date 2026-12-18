@@ -212,6 +212,27 @@ def test_device_down_stale_only_no_state_fires(repo: Repository) -> None:
     assert findings[0].evidence["triggers"] == ["stale_last_seen"]
 
 
+def test_device_down_ignores_the_synthetic_probe_target(repo: Repository) -> None:
+    # The prober's synthetic gateway is never polled; once the real gateway
+    # appears it goes quiet for good. Live this raised a P1 "gateway probe target
+    # is down" on a healthy site. Matched by native_id prefix and by meta marker.
+    seed_coverage(repo, now=NOW)
+    seed_device(
+        repo,
+        native_id="probe_target:default",
+        entity_type=EntityType.GATEWAY,
+        last_seen_ts=NOW - 5000,
+    )
+    seed_device(
+        repo,
+        native_id="gw-synth",
+        entity_type=EntityType.GATEWAY,
+        last_seen_ts=NOW - 5000,
+        meta={"synthetic": True, "role": "probe_target"},
+    )
+    assert DeviceDownDetector().evaluate(_ctx(repo)) == []
+
+
 def test_device_down_stale_online_cascade_does_not_fire(repo: Repository) -> None:
     # The mass false-positive cascade of Finding 3: the controller returns an
     # empty/partial stat/device list for several cycles, every device's last_seen

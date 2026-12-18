@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from unittest.mock import MagicMock
 
@@ -644,6 +645,93 @@ async def test_request_allows_get_and_approved_mutation():
     assert await client.get_data("stat/device") == []
     resp = await client.request("POST", "cmd/devmgr", json_body={"cmd": "x"}, allow_mutation=True)
     assert resp.status_code == 200 and cmd.called
+    await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# S1 exception -- allowlisted v2 read queries. Network 9+ removed stat/event; its
+# replacement, v2 system-log/all, takes its search as a POST body. That one route
+# (READ_QUERY_ENDPOINTS) may be POSTed as a read: v2 URL, API-key header, handled
+# as idempotent. Anything else stays refused before a socket opens.
+# --------------------------------------------------------------------------- #
+SYSLOG_V2 = f"{HOST}/proxy/network/v2/api/site/{SITE}/system-log/all"
+
+
+def _api_key_client(**kw) -> UnifiClient:
+    respx.get(HEALTH).mock(return_value=httpx.Response(200, json={"data": []}))
+    return _client(username=None, password=None, api_key="KEY123", **kw)
+
+
+@respx.mock
+async def test_read_query_posts_allowlisted_v2_endpoint_with_api_key():
+    route = respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(200, json={"data": [{"id": "e1"}], "total_page_count": 1})
+    )
+    client = _api_key_client()
+    body = {"timestampFrom": 1, "timestampTo": 2, "pageNumber": 0, "pageSize": 10}
+    payload = await client.post_read_query("system-log/all", body)
+    assert payload["data"] == [{"id": "e1"}]
+    sent = route.calls.last.request
+    assert sent.headers["X-API-KEY"] == "KEY123"
+    assert json.loads(sent.content) == body
+    await client.aclose()
+
+
+@respx.mock
+async def test_read_query_refuses_anything_but_post_to_the_allowlist():
+    other = respx.post(f"{HOST}/proxy/network/v2/api/site/{SITE}/apgroups").mock(
+        return_value=httpx.Response(200, json={"data": []})
+    )
+    syslog = respx.route(url=SYSLOG_V2).mock(return_value=httpx.Response(200, json={"data": []}))
+    client = _api_key_client()
+    await client.connect()
+    with pytest.raises(UnifiError, match="GET-only contract"):
+        await client.post_read_query("apgroups", {})
+    for verb in ("PUT", "DELETE", "PATCH", "GET"):
+        with pytest.raises(UnifiError, match="GET-only contract"):
+            await client.request(verb, "system-log/all", json_body={}, read_query=True)
+    with pytest.raises(UnifiError, match="GET-only contract"):
+        await client.request(
+            "POST", "system-log/all", json_body={}, read_query=True, allow_mutation=True
+        )
+    # Without read_query the same POST is an ordinary refused non-GET.
+    with pytest.raises(UnifiError, match="GET-only contract"):
+        await client.request("POST", "system-log/all", json_body={})
+    assert not other.called and not syslog.called
+    await client.aclose()
+
+
+@respx.mock
+async def test_read_query_is_retried_like_a_read():
+    route = respx.post(SYSLOG_V2).mock(
+        side_effect=[
+            httpx.ReadTimeout("slow"),
+            httpx.Response(503),
+            httpx.Response(200, json={"data": []}),
+        ]
+    )
+    client = _api_key_client(max_retries=3)
+    assert (await client.post_read_query("system-log/all", {}))["data"] == []
+    assert route.call_count == 3
+    await client.aclose()
+
+
+@respx.mock
+async def test_read_query_error_responses_raise():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(404, json={"error": "not found"}))
+    client = _api_key_client(max_retries=0)
+    with pytest.raises(UnifiError, match="404"):
+        await client.post_read_query("system-log/all", {})
+    await client.aclose()
+
+
+@respx.mock
+async def test_read_query_uses_cookie_session_and_csrf():
+    _mock_login(csrf="tok")
+    route = respx.post(SYSLOG_V2).mock(return_value=httpx.Response(200, json={"data": []}))
+    client = _client()
+    await client.post_read_query("system-log/all", {})
+    assert route.calls.last.request.headers["X-CSRF-Token"] == "tok"
     await client.aclose()
 
 

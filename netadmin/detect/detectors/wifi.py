@@ -859,10 +859,19 @@ class PingpongRoamerDetector:
 class RoamQualityDetector:
     """``wifi.roam_quality`` — roams that land the client on a worse signal.
 
-    For each roam in the window, compares the client's settled RSSI just before
-    and just after the transition. A post-roam signal sustained >10 dB worse is a
-    bad roam (the client jumped to an inferior AP). A transient one-sample dip is
-    excluded. Enough bad roams in the window opens a P3.
+    For each roam in the window, compares the client's signal just before and
+    just after the transition. A post-roam signal >10 dB worse is a bad roam (the
+    client jumped to an inferior AP). Enough bad roams in the window opens a P3.
+
+    Two measurements, best first:
+
+    * **Roam decision** -- the controller's own reading of the old AP's signal
+      and the new AP's at the moment of the roam (``prev_rssi`` / ``rssi`` on the
+      event; the Network v2 system-log records both on every roam). Exact to the
+      roam, and needs no polling around it.
+    * **Settled polls** -- the median of the client's polled RSSI in the
+      ``settle_s`` before and after, so a one-sample dip is excluded. Used for a
+      roam whose event carries no decision reading (the classic feed's roams).
     """
 
     key = KEY_ROAM_QUALITY
@@ -893,23 +902,44 @@ class RoamQualityDetector:
             events = ctx.events(entity_id=client.entity_id, keys=_ROAM_EVENT_KEYS, since_ts=start)
             if not events:
                 continue
-            rssi_window = ctx.window(client.entity_id, "rssi", window_s)
-            samples = [] if rssi_window is None else rssi_window.rows
-            if len(samples) < 4:
-                # Roams happened but too few RSSI samples to compare pre/post ->
-                # cannot judge roam quality this cycle; freeze, don't clear.
+            decided = {id(e): self._decision_delta(e) for e in events}
+            needs_polls = any(delta is None for delta in decided.values())
+            samples: list = []
+            if needs_polls:
+                rssi_window = ctx.window(client.entity_id, "rssi", window_s)
+                samples = [] if rssi_window is None else rssi_window.rows
+            if (
+                needs_polls
+                and len(samples) < 4
+                and not any(delta is not None for delta in decided.values())
+            ):
+                # Roams happened but nothing to judge them by -- no decision
+                # reading on any event and too few RSSI samples to compare
+                # pre/post -> freeze, don't clear.
                 unknown.add(client.entity_id)
                 continue
 
             bad = 0
             worst_delta = 0.0
+            by_decision = by_polls = 0
             for e in events:
-                delta = self._post_roam_delta(samples, int(e["ts"]), settle_s)
+                delta = decided[id(e)]
+                if delta is not None:
+                    by_decision += 1
+                elif len(samples) >= 4:
+                    delta = self._post_roam_delta(samples, int(e["ts"]), settle_s)
+                    if delta is not None:
+                        by_polls += 1
                 if delta is not None and delta <= -worse_db:
                     bad += 1
                     worst_delta = min(worst_delta, delta)
             if bad < min_bad:
                 continue
+            confounders = []
+            if by_decision:
+                confounders.append("roam_decision_rssi")
+            if by_polls:
+                confounders += ["transient_dip_excluded", "settled_rssi_compared"]
 
             label = client.name or client.native_id
             findings.append(
@@ -924,14 +954,27 @@ class RoamQualityDetector:
                         "total_roams": len(events),
                         "worst_post_roam_delta_db": worst_delta,
                         "worse_than_db": worse_db,
+                        "roams_judged_by_decision_rssi": by_decision,
+                        "roams_judged_by_polled_rssi": by_polls,
                     },
-                    confounders_checked=[
-                        "transient_dip_excluded",
-                        "settled_rssi_compared",
-                    ],
+                    confounders_checked=confounders,
                 )
             )
         return DetectorResult.of(findings, unknown)
+
+    @staticmethod
+    def _decision_delta(event: Any) -> Optional[float]:
+        """New-AP minus old-AP signal at the roam (dB), from the event, or None.
+
+        Only when both readings are present and plausible dBm values: a missing
+        or garbled one falls back to the polled comparison, never to a guess.
+        """
+        data = _event_data(event)
+        before = _plausible_dbm(_as_int(data.get("prev_rssi")))
+        after = _plausible_dbm(_as_int(data.get("rssi")))
+        if before is None or after is None:
+            return None
+        return float(after - before)
 
     @staticmethod
     def _post_roam_delta(samples: list[dict], roam_ts: int, settle_s: int) -> Optional[float]:

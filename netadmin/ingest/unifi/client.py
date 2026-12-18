@@ -78,6 +78,14 @@ _RETRYABLE_EXC = (
 # and a GET is safely re-issued by the caller, not silently ambiguous).
 _POST_SEND_READ_EXC = (httpx.DecodingError, httpx.CloseError)
 
+# The ONLY non-GET reads the collector may issue (S1 exception). Each entry is a
+# Network ``v2`` site endpoint that takes its query as a JSON POST body and has no
+# side effect on the controller -- it is a search, not a write. ``system-log/all``
+# is the event log that replaced the classic ``stat/event`` route, which Network
+# 9+ consoles removed (see ingest/unifi/endpoints.py). Anything not listed here is
+# refused before a socket opens, exactly like any other non-GET.
+READ_QUERY_ENDPOINTS: frozenset[str] = frozenset({"system-log/all"})
+
 
 def envelope_error(payload: Any) -> Optional[str]:
     """Return the UniFi error message when the classic envelope reports failure.
@@ -503,6 +511,7 @@ class UnifiClient:
         params: Optional[dict[str, Any]] = None,
         json_body: Optional[Any] = None,
         allow_mutation: bool = False,
+        read_query: bool = False,
     ) -> httpx.Response:
         """Issue an authenticated request to a site endpoint.
 
@@ -526,9 +535,22 @@ class UnifiClient:
         same rule governs a 401 on a mutation (C2): only a GET is re-dispatched
         after the single re-login; a non-GET that draws a 401 raises
         :class:`UnifiAmbiguousOutcomeError` without a second dispatch.
+
+        ``read_query=True`` is the one narrow exception to GET-only: a POST to a
+        Network ``v2`` endpoint listed in :data:`READ_QUERY_ENDPOINTS`, whose body
+        is a search query with no side effect. It is addressed with the strategy's
+        ``v2_url`` and handled as the idempotent read it is (retried on transport
+        errors and 5xx, re-dispatched once after a 401). Any other endpoint, or any
+        verb but POST, is refused before a socket opens.
         """
         method_u = method.upper()
-        idempotent = method_u == "GET"
+        if read_query:
+            if method_u != "POST" or endpoint not in READ_QUERY_ENDPOINTS or allow_mutation:
+                raise UnifiError(
+                    f"GET-only contract: refusing read query {method_u} {endpoint}. Only "
+                    f"POST to {sorted(READ_QUERY_ENDPOINTS)} is a permitted read query."
+                )
+        idempotent = method_u == "GET" or read_query
         if not idempotent and not allow_mutation:
             raise UnifiError(
                 f"GET-only contract: refusing {method_u} {endpoint}. The collector is "
@@ -536,7 +558,11 @@ class UnifiClient:
             )
 
         strategy = await self.connect()
-        url = strategy.api_url(self._host, self._site, endpoint)
+        url = (
+            strategy.v2_url(self._host, self._site, endpoint)
+            if read_query
+            else strategy.api_url(self._host, self._site, endpoint)
+        )
         # The epoch we authenticated under; the 401 guard uses it so a burst of
         # concurrent 401s on the same session produces one re-login, not one each.
         login_epoch = self._login_epoch
@@ -669,10 +695,21 @@ class UnifiClient:
     # ------------------------------------------------------------------ #
     # JSON helpers (classic UniFi envelope: {"meta": {...}, "data": [...]})
     # ------------------------------------------------------------------ #
-    # There is deliberately no ``post_json`` / ``post_data`` helper: the collector
-    # is GET-only (S1), so a read helper that POSTs would be a contract violation
-    # waiting to be called. The one legitimate controller mutation path is the fix
-    # writer, which calls :meth:`request` directly with ``allow_mutation=True``.
+    # There is deliberately no general ``post_json`` / ``post_data`` helper: the
+    # collector is GET-only (S1), so a read helper that POSTs would be a contract
+    # violation waiting to be called. The one legitimate controller mutation path is
+    # the fix writer, which calls :meth:`request` directly with
+    # ``allow_mutation=True``. :meth:`post_read_query` is not a general POST: it
+    # only reaches the allowlisted v2 search endpoints in READ_QUERY_ENDPOINTS.
+    async def post_read_query(self, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
+        """POST a search body to an allowlisted v2 read endpoint; return its JSON.
+
+        The v2 envelope is a bare ``{"data": [...], ...}`` (no ``meta``), which
+        :meth:`_parse` accepts as a well-formed read; anything else raises.
+        """
+        resp = await self.request("POST", endpoint, json_body=body, read_query=True)
+        return self._parse(resp, endpoint)
+
     async def get_json(
         self, endpoint: str, params: Optional[dict[str, Any]] = None
     ) -> dict[str, Any]:

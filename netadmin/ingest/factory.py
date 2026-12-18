@@ -35,7 +35,7 @@ from netadmin.domain.entities import Entity
 from netadmin.domain.types import EntityType
 from netadmin.ingest import baseline_process
 from netadmin.ingest.backfill import REPORT_METRICS, Backfiller
-from netadmin.ingest.collector import Collector, build_scheduler
+from netadmin.ingest.collector import Collector, JobUnavailable, build_scheduler
 from netadmin.ingest.events import EventListener as EventsListener
 from netadmin.ingest.events import WsSupervisor, catchup_events
 from netadmin.ingest.probes import DEFAULT_ANCHOR, DnsProber, RttProber, persist_probe_samples
@@ -805,6 +805,11 @@ def build_components(
 
     async def _event_catchup(_ts: int) -> None:
         await catchup_events(store, endpoints)
+        if getattr(endpoints, "event_source", None) == "unavailable":
+            raise JobUnavailable(
+                "this console serves no event log (stat/event, list/event and the "
+                "v2 system-log all absent)"
+            )
 
     async def _reports_backfill(ts: int) -> None:
         result = await backfiller.run(_last_ts_by_scope(), now=ts)

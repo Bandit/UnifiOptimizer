@@ -70,6 +70,8 @@ test = [
     "pytest-asyncio>=0.23",
     "respx>=0.21",
     "pytest-cov>=5",
+    # Runs the suite across all cores (addopts below): ~20 s instead of ~70 s.
+    "pytest-xdist>=3.5",
 ]
 # The read-only MCP server (docs/MCP_SERVER.md). Deliberately an extra, not a core
 # dependency: the daemon does not need it, and the core install stays at 11 runtime
@@ -138,7 +140,8 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-addopts = "-v --tb=short"
+# -n auto: parallel across cores via pytest-xdist; pass -n0 to debug serially.
+addopts = "-v --tb=short -n auto"
 
 [tool.coverage.run]
 source = ["netadmin"]
