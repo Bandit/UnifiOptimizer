@@ -11,7 +11,7 @@
 # all three agree. Because the version only moves with a release, pick up a
 # change to an installed add-on with Rebuild, not Update.
 name: UnifiOptimizer
-version: "0.9.0"
+version: "0.9.1"
 slug: unifioptimizer
 description: Keeps the UniFi history your controller throws away and turns it into tracked, root-caused issues.
 url: https://github.com/Bandit/UnifiOptimizer
@@ -83,7 +83,7 @@ schema:
   controller_host: str?
   controller_api_key: password?
   # Your router's LAN IPv4 address (e.g. 192.168.1.1), the target of the DNS
-  # and round-trip probes. Needed because the app (as of 0.9.0) never records a
+  # and round-trip probes. Needed because the app (as of 0.9.1) never records a
   # UniFi gateway's own IP, so the probes' auto-discovery finds no address and they idle
   # (probe.dns / probe.gw_rtt show "never"). Empty keeps auto-discovery; the
   # pattern must accept "" because that is the shipped default above.

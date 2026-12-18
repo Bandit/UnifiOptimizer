@@ -9,6 +9,9 @@ detection, issue, and SLE layers already write.
 Nothing here touches SQL — the joins and aggregates live in
 :class:`netadmin.store.repository.Repository` (section 4); this package only
 folds the aggregates into a documented, reproducible score.
+
+:mod:`netadmin.analytics.wifi_history` replays the live detectors' roam and
+disconnect rules over stored events, so a backfilled event log is judged too.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from netadmin.analytics.offenders import (
     load_offender_weights,
     rank_offenders,
 )
+from netadmin.analytics.wifi_history import Thresholds as WifiHistoryThresholds
+from netadmin.analytics.wifi_history import analyse_events, wifi_history
 
 __all__ = [
     "DEFAULT_OFFENDER_WEIGHTS",
@@ -27,4 +32,7 @@ __all__ = [
     "OffenderScore",
     "load_offender_weights",
     "rank_offenders",
+    "WifiHistoryThresholds",
+    "analyse_events",
+    "wifi_history",
 ]
