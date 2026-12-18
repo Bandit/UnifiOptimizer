@@ -6,6 +6,34 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-12-18
+
+### Added
+
+- Fix recommendations. An issue with no automatic fix now shows its detector's
+  own remediation in the Proposed fix panel (the same text the report uses)
+  instead of a generic "remediate manually". Wi-Fi history adds a
+  Recommendations card worked out from the history's own numbers: lower the
+  transmit power of a radio that leaves roaming clients 10+ dB weaker,
+  ping-pong clients grouped by the AP pair they bounce between, band steering
+  when many roams drop to 2.4 GHz, and coverage versus device causes for flaky
+  clients. None of them suggests minimum RSSI, which disconnects clients rather
+  than steering them (#5).
+- `scripts/dev.sh` runs the app from a checkout with live reload, for trying a
+  change without a release (#5).
+
+### Fixed
+
+- Client events from the v2 system-log showed the controller's raw template
+  (`{CLIENT} roamed from {DEVICE_FROM} to {DEVICE_TO}...`) in Recent activity,
+  the timeline and client journeys. Messages are now filled in at ingest, and
+  events already stored that way are filled in when shown (#5).
+
+### Changed
+
+- `wifi.roam_quality`'s fix guidance names the lever: lower the transmit power
+  of the radio clients land on worse, with 802.11k/v and band steering.
+
 ## [0.9.1] — 2026-12-18
 
 ### Added
@@ -195,7 +223,8 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
-[0.9.1]: https://github.com/Bandit/UnifiOptimizer/compare/95905b2...main
+[0.9.2]: https://github.com/Bandit/UnifiOptimizer/compare/26b796c...main
+[0.9.1]: https://github.com/Bandit/UnifiOptimizer/compare/95905b2...26b796c
 [0.9.0]: https://github.com/Bandit/UnifiOptimizer/compare/37dab8e...95905b2
 [0.8.2]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gneitzke/UnifiOptimizer/releases/tag/v0.8.1

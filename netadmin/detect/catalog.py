@@ -573,7 +573,14 @@ _PLAYBOOKS: dict[str, Playbook] = {
     "wifi.roam_quality": Playbook(
         signature="Roam events where post-roam RSSI is > 10 dB worse, or roam latency crosses its tier.",
         confounders="A roam into a deliberately weaker overflow cell.",
-        fix_guidance="Tune coverage/power overlap; enable 802.11r/k/v where the client fleet supports it.",
+        fix_guidance=(
+            "Lower the TX power of the radio clients keep landing on with a weaker signal "
+            "(the evidence names it; a 2.4 GHz radio is the usual culprit, reaching further "
+            "than it serves well), and enable 802.11k/v (Roaming Assistant) and, where the "
+            "client fleet supports it, 802.11r (Fast Roaming) so the move is negotiated. "
+            "Band steering keeps capable clients off 2.4 GHz. Do not use min-RSSI to force "
+            "the issue: it deauthenticates instead of steering."
+        ),
     ),
     "wifi.min_rssi_misconfig": Playbook(
         signature="min-RSSI enabled on a mesh-uplink AP (latent outage), on a single-AP site, or "

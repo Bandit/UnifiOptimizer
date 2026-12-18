@@ -296,9 +296,12 @@ def analyse_events(
         bad_ts: list[int] = []
         judged = 0
         worst_by_ts: dict[int, dict[str, Any]] = {}
+        pairs: Counter[tuple[str, str]] = Counter()
         for ts, d in c.roams:
             before, after = _dbm(d.get("prev_rssi")), _dbm(d.get("rssi"))
             to_ap, from_ap = _mac(d.get("ap")), _mac(d.get("ap_from"))
+            if to_ap and from_ap and to_ap != from_ap:
+                pairs[tuple(sorted((from_ap, to_ap)))] += 1  # type: ignore[index]
             radio, prev_radio = d.get("radio"), d.get("prev_radio")
             land = landing[(to_ap, radio)]
             land["roams"] += 1
@@ -366,6 +369,7 @@ def analyse_events(
         ]
         after_bad = 0
         short = 0
+        weak_disc = 0
         for ts, d in c.disconnects:
             ap, radio = _mac(d.get("ap")), d.get("radio")
             slot = disc_at[(ap, radio)]
@@ -373,12 +377,17 @@ def analyse_events(
             rssi = _dbm(d.get("rssi"))
             if rssi is not None and rssi <= th.weak_signal_dbm:
                 slot["weak"] += 1
+                weak_disc += 1
             if any(0 <= ts - b <= 600 for b in bad_ts):
                 after_bad += 1
             duration = d.get("duration_s")
             if isinstance(duration, int) and not isinstance(duration, bool) and duration < 600:
                 short += 1
 
+        top_pair = None
+        if pairs:
+            (a, b), n = pairs.most_common(1)[0]
+            top_pair = {"aps": [ap_ref(a), ap_ref(b)], "roams": n}
         if rq:
             totals["clients_roam_quality"] += 1
         if pingpong:
@@ -394,6 +403,8 @@ def analyse_events(
                 "max_roams_per_hour": _max_in_window(roam_ts, th.window_s) if roam_ts else 0,
                 "disconnects": len(c.disconnects),
                 "disconnects_after_bad_roam": after_bad,
+                "weak_disconnects": weak_disc,
+                "top_pair": top_pair,
                 "short_sessions": short,
                 "connects": c.connects,
                 "roam_quality_episodes": len(rq),
@@ -418,7 +429,7 @@ def analyse_events(
     def ratio(part: int, whole: int) -> Optional[float]:
         return round(part / whole, 3) if whole else None
 
-    return {
+    out: dict[str, Any] = {
         "start_ts": start_ts,
         "end_ts": end_ts,
         "first_event_ts": first_ts,
@@ -478,6 +489,204 @@ def analyse_events(
             key=lambda x: -x["disconnects"],
         ),
     }
+    out["recommendations"] = recommend(out)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# recommendations
+# --------------------------------------------------------------------------- #
+#: A landing radio needs this many roams before its bad share means anything.
+REC_MIN_LANDING_ROAMS = 10
+#: ...and at least this many bad roams and this share of its roams landing worse.
+REC_MIN_BAD_ROAMS = 5
+REC_BAD_SHARE = 0.2
+REC_HIGH_BAD_SHARE = 0.25
+#: A client is called out for ping-pong at this many ping-pong hours.
+REC_MIN_PINGPONG_HOURS = 3
+#: Band steering is suggested when this share of roams (and count) drop to 2.4 GHz.
+REC_BAND_DROP_SHARE = 0.15
+REC_MIN_BAND_DROPS = 20
+#: At most this many clients are named per recommendation kind.
+REC_MAX_CLIENTS = 3
+
+_BAND = {"ng": "2.4 GHz", "na": "5 GHz", "6e": "6 GHz"}
+_PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+#: Within a priority, the radio fix comes first: the others often follow from it.
+_KIND_RANK = {"lower_tx_power": 0, "pingpong": 1, "band_steering": 2, "flaky_client": 3}
+
+_NO_MIN_RSSI = (
+    "Don't use minimum RSSI for this: it disconnects clients rather than steering "
+    "them, so they drop and rescan instead of moving."
+)
+
+
+def _band(radio: Optional[str]) -> str:
+    return _BAND.get(radio or "", radio or "unknown band")
+
+
+def _name(ref: Optional[Mapping[str, Any]]) -> str:
+    return str((ref or {}).get("name") or (ref or {}).get("mac") or "an unknown AP")
+
+
+def _pct(share: float) -> str:
+    return f"{round(share * 100)}%"
+
+
+def _names(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def recommend(result: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What to change, from an :func:`analyse_events` result.
+
+    Each recommendation names the radio or clients it is about, says why with the
+    numbers from this history, and says how. The remedies are the ones the live
+    detectors' playbooks give (``netadmin.detect.catalog``): lower the transmit
+    power of a radio that reaches too far, negotiate roams with 802.11k/v, steer
+    capable clients off 2.4 GHz, and never use minimum RSSI to force a roam.
+    Ordered most urgent first.
+    """
+    th = result.get("thresholds") or {}
+    worse = th.get("worse_than_db", Thresholds.worse_than_db)
+    weak = th.get("weak_signal_dbm", Thresholds.weak_signal_dbm)
+    recs: list[dict[str, Any]] = []
+    flagged_radios: dict[str, str] = {}  # AP name -> "Office 2.4 GHz"
+
+    for land in result.get("landing") or []:
+        share = land.get("bad_share") or 0.0
+        if (
+            land["roams"] < REC_MIN_LANDING_ROAMS
+            or land["bad_roams"] < REC_MIN_BAD_ROAMS
+            or share < REC_BAD_SHARE
+        ):
+            continue
+        radio = f"{_name(land['ap'])} {_band(land['radio'])}"
+        flagged_radios.setdefault(_name(land["ap"]), radio)
+        recs.append(
+            {
+                "kind": "lower_tx_power",
+                "priority": "high" if share >= REC_HIGH_BAD_SHARE else "medium",
+                "title": f"Lower the transmit power of {radio}",
+                "why": (
+                    f"{land['bad_roams']} of {land['roams']} roams onto it ({_pct(share)}) left "
+                    f"the client {worse:g}+ dB weaker than the AP it came from, and "
+                    f"{land['weak_landings']} landed at {weak} dBm or weaker. It reaches further "
+                    "than it serves well, so clients latch onto it from too far away."
+                ),
+                "how": (
+                    f"In UniFi Network, open {_name(land['ap'])}'s settings, go to Radios and step "
+                    f"the {_band(land['radio'])} transmit power down one level (for example High "
+                    "to Medium), then check this page again after a few days. " + _NO_MIN_RSSI
+                ),
+                "impact": land["bad_roams"],
+                "aps": [land["ap"]],
+                "clients": [],
+            }
+        )
+
+    # Ping-pong, grouped by the AP pair the clients bounce between.
+    groups: dict[tuple[str, ...], list[Mapping[str, Any]]] = defaultdict(list)
+    for c in result.get("clients") or []:
+        if c["pingpong_episodes"] >= REC_MIN_PINGPONG_HOURS and c.get("top_pair"):
+            key = tuple(sorted(_name(r) for r in c["top_pair"]["aps"]))
+            groups[key].append(c)
+    for pair, members in groups.items():
+        members = sorted(members, key=lambda c: -c["pingpong_episodes"])
+        named = members[:REC_MAX_CLIENTS]
+        who = _names([str(c["client"]["name"]) for c in named])
+        if len(members) > len(named):
+            who += f" and {len(members) - len(named)} more"
+        hours = sum(c["pingpong_episodes"] for c in members)
+        peak = max(c["max_roams_per_hour"] for c in members)
+        between = sum(c["top_pair"]["roams"] for c in members)
+        total = sum(c["roams"] for c in members)
+        which = [a for a in pair if a in flagged_radios]
+        start = f" Start with {flagged_radios[which[0]]}, the radio flagged above." if which else ""
+        recs.append(
+            {
+                "kind": "pingpong",
+                "priority": "high" if hours >= 10 else "medium",
+                "title": f"{who} {'ping-pongs' if len(members) == 1 else 'ping-pong'} between "
+                f"{pair[0]} and {pair[1]}",
+                "why": (
+                    f"{hours} hours with {th.get('suspicious_rate_per_h', 5):g}+ roams, peaking at "
+                    f"{peak} roams in an hour; {between} of {total} roams were between those two "
+                    "APs. Where two cells overlap at a similar strength, a client keeps trading "
+                    "places."
+                ),
+                "how": (
+                    "Lower the transmit power of whichever of the two reaches into the other's "
+                    f"area, so one clearly wins where clients sit.{start} If it isn't already on, "
+                    "enable Roaming Assistant (802.11k/v) on the Wi-Fi network so roams are "
+                    "negotiated rather than guessed. " + _NO_MIN_RSSI
+                ),
+                "impact": hours,
+                "aps": [r for r in members[0]["top_pair"]["aps"]],
+                "clients": [c["client"] for c in members],
+            }
+        )
+
+    # Band steering: roams that drop a client from 5/6 GHz to 2.4 GHz.
+    drops = sum(
+        b["roams"]
+        for b in result.get("band_changes") or []
+        if b["from_radio"] in ("na", "6e") and b["to_radio"] == "ng"
+    )
+    roams = (result.get("events") or {}).get("roams") or 0
+    if roams and drops >= REC_MIN_BAND_DROPS and drops / roams >= REC_BAND_DROP_SHARE:
+        recs.append(
+            {
+                "kind": "band_steering",
+                "priority": "medium",
+                "title": "Keep capable clients on 5 GHz",
+                "why": (
+                    f"{drops} roams ({_pct(drops / roams)} of all roams) moved a client from 5 or "
+                    "6 GHz down to 2.4 GHz, which is slower and more crowded."
+                ),
+                "how": (
+                    "Turn on band steering in UniFi so dual-band clients are nudged to 5 GHz "
+                    "where the signal supports it. Lowering 2.4 GHz transmit power, as above, "
+                    "makes 2.4 GHz less attractive too."
+                ),
+                "impact": drops // 10,
+                "aps": [],
+                "clients": [],
+            }
+        )
+
+    flaky = sorted(
+        (c for c in result.get("clients") or [] if c["flaky_episodes"]),
+        key=lambda c: -c["flaky_episodes"],
+    )
+    for c in flaky[:REC_MAX_CLIENTS]:
+        weak_share = c["weak_disconnects"] / c["disconnects"] if c["disconnects"] else 0.0
+        coverage = weak_share >= 0.5
+        recs.append(
+            {
+                "kind": "flaky_client",
+                "priority": "medium",
+                "title": f"{c['client']['name']} keeps dropping off",
+                "why": (
+                    f"{c['flaky_episodes']} hours with enough disconnects to count as flaky, "
+                    f"{c['disconnects']} disconnects in all; {c['weak_disconnects']} were at "
+                    f"{weak} dBm or weaker."
+                ),
+                "how": (
+                    "Most of its disconnects happen at a weak signal, so this is coverage: move "
+                    "the device or the nearest AP, or add an AP that covers where it is used."
+                    if coverage
+                    else "Its signal was usually fine when it dropped, so look at the device "
+                    "itself: a firmware update, or its power-saving and sleep settings."
+                ),
+                "impact": c["flaky_episodes"],
+                "aps": [],
+                "clients": [c["client"]],
+            }
+        )
+
+    recs.sort(key=lambda r: (_PRIORITY_RANK[r["priority"]], _KIND_RANK[r["kind"]], -r["impact"]))
+    return recs
 
 
 def _bursts(roams: list[tuple[int, dict[str, Any]]], th: Thresholds) -> list[dict[str, Any]]:
@@ -542,5 +751,6 @@ __all__ = [
     "Thresholds",
     "WIFI_HISTORY_KEYS",
     "analyse_events",
+    "recommend",
     "wifi_history",
 ]

@@ -515,3 +515,22 @@ def test_band_replan_of_unhopped_auto_radios_renders_and_survives_the_live_read(
         plan, {step.precondition.target_native_id: live}
     )
     assert drifted == []
+
+
+def test_a_detector_without_an_automatic_fix_gets_its_playbook_guidance():
+    """No generic "remediate manually": the advisory is the detector's own fix."""
+    from netadmin.domain.entities import Entity
+
+    phone = Entity(entity_type=EntityType.CLIENT, native_id="02:00:00:00:00:11", name="Phone")
+    plan = plan_fix(make_finding("wifi.pingpong_roamer", phone), device=None)
+    assert plan.is_advisory and plan.manual_action_required
+    assert plan.advisory.startswith("No automatic fix for this one. Recommended: ")
+    assert "802.11k/v" in plan.advisory and "tx-power" in plan.advisory
+
+    roam = plan_fix(make_finding("wifi.roam_quality", phone), device=None)
+    assert "Lower the TX power" in roam.advisory
+
+    unknown = plan_fix(make_finding("x.unregistered", phone), device=None)
+    assert unknown.advisory == (
+        "No safe automatic fix for 'x.unregistered'. Review the issue evidence and remediate manually."
+    )

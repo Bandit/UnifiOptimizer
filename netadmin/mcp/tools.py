@@ -38,6 +38,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from netadmin.analytics.offenders import CLIENT_ENTITY_TYPES, DEVICE_ENTITY_TYPES, rank_offenders
 from netadmin.domain.entities import entity_display_label
+from netadmin.domain.event_messages import render_stored_message
 from netadmin.domain.types import EntityType
 from netadmin.issues.suppression import row_is_suppressed
 from netadmin.mcp import format as fmt
@@ -432,8 +433,26 @@ def _event_brief(row: sqlite3.Row, entities: Mapping[int, sqlite3.Row]) -> dict[
         "entity": (
             _entity_ref(entities.get(int(entity_id)), entities) if entity_id is not None else None
         ),
-        "msg": row["msg"],
+        "msg": _event_msg(row, entities),
     }
+
+
+def _event_msg(row: sqlite3.Row, entities: Mapping[int, sqlite3.Row]) -> Optional[str]:
+    """The event's message, with a stored unfilled v2 template rendered.
+
+    Names come from the entities already loaded for this answer; a device not
+    among them is shown by its MAC.
+    """
+    names = {
+        str(e["native_id"]).lower(): str(e["name"])
+        for e in entities.values()
+        if e["native_id"] and e["name"]
+    }
+    try:
+        data = json.loads(row["data"]) if row["data"] else {}
+    except (TypeError, ValueError):
+        data = {}
+    return render_stored_message(row["msg"], data, names)
 
 
 def _change_brief(row: sqlite3.Row) -> dict[str, Any]:

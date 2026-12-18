@@ -15,9 +15,13 @@ from typing import Any, Iterable, Mapping, Optional
 
 from fastapi import HTTPException, Request
 
+from netadmin.domain.event_messages import render_stored_message
+from netadmin.domain.types import EntityType
 from netadmin.store.repository import Repository
 
 __all__ = [
+    "event_message",
+    "mac_names",
     "get_store",
     "decode_json",
     "entity_ref",
@@ -99,3 +103,27 @@ def entity_ref_map(store: Repository, ids: Iterable[Optional[int]]) -> dict[int,
     }
     refs = ((eid, entity_ref(row, parent_names)) for eid, row in rows.items())
     return {eid: ref for eid, ref in refs if ref is not None}
+
+
+#: Entity types whose MAC can appear in an event's message.
+_NAMED_TYPES = (EntityType.AP, EntityType.GATEWAY, EntityType.SWITCH, EntityType.CLIENT)
+
+
+def mac_names(store: Repository) -> dict[str, str]:
+    """MAC -> current name for every device and client, to render event messages."""
+    names: dict[str, str] = {}
+    for etype in _NAMED_TYPES:
+        for row in store.list_entities(etype):
+            if row["native_id"] and row["name"]:
+                names[str(row["native_id"]).lower()] = str(row["name"])
+    return names
+
+
+def event_message(msg: Optional[str], data: Any, names: Mapping[str, str]) -> Optional[str]:
+    """An event's message as shown: a stored, unfilled v2 template is rendered.
+
+    Older system-log events were stored with the controller's raw template
+    (``{CLIENT} roamed from {DEVICE_FROM} ...``); new ones are rendered at ingest.
+    Every other message passes through unchanged.
+    """
+    return render_stored_message(msg, data, dict(names))

@@ -48,6 +48,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Optional
 
+from netadmin.domain.event_messages import render_message
 from netadmin.logging import get_logger
 
 from .models import Event
@@ -128,7 +129,7 @@ def to_event(entry: dict[str, Any]) -> Optional[Event]:
     payload: dict[str, Any] = {
         "key": key,
         "time": int(ts),
-        "msg": entry.get("message_raw") or entry.get("title_raw"),
+        "msg": render_message(entry.get("message_raw") or entry.get("title_raw"), params),
         "subsystem": "wlan" if key.startswith("EVT_WU_") else "lan",
         "source": "system-log",
         "v2_key": entry.get("key"),

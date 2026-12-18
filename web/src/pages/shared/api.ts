@@ -625,6 +625,9 @@ export interface HistoryClient {
   max_roams_per_hour: number;
   disconnects: number;
   disconnects_after_bad_roam: number;
+  weak_disconnects: number;
+  /** The two APs this client roamed between most, and how often. */
+  top_pair: { aps: HistoryRef[]; roams: number } | null;
   short_sessions: number;
   connects: number;
   roam_quality_episodes: number;
@@ -633,6 +636,18 @@ export interface HistoryClient {
   roam_quality: { start_ts: number; end_ts: number; bad_roams: number; worst: HistoryRoam }[];
   pingpong: { start_ts: number; end_ts: number; roams: number; level: 'suspicious' | 'definite' | 'burst' }[];
   flaky: { start_ts: number; end_ts: number; disconnects: number; weighted: number }[];
+}
+
+/** What to change, with this history's numbers as the reason. */
+export interface HistoryRecommendation {
+  kind: 'lower_tx_power' | 'pingpong' | 'band_steering' | 'flaky_client' | string;
+  priority: 'high' | 'medium' | 'low';
+  title: string;
+  why: string;
+  how: string;
+  impact: number;
+  aps: (HistoryRef | null)[];
+  clients: HistoryRef[];
 }
 
 export interface WifiHistoryResponse {
@@ -670,6 +685,7 @@ export interface WifiHistoryResponse {
   }[];
   band_changes: { from_radio: string | null; to_radio: string | null; roams: number }[];
   disconnects_at: { ap: HistoryRef | null; radio: string | null; disconnects: number; weak: number }[];
+  recommendations: HistoryRecommendation[];
 }
 
 /** The live roam/disconnect rules replayed over the stored event history. */

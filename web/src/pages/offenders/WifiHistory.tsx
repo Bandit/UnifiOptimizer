@@ -9,6 +9,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import {
   getWifiHistory,
   type HistoryClient,
+  type HistoryRecommendation,
   type HistoryRef,
   type WifiHistoryResponse,
 } from '../shared/api';
@@ -226,10 +227,12 @@ function WifiHistoryBody({ data }: { data: WifiHistoryResponse }) {
         <MetricTile label="Flaky clients" value={s.clients_with_flaky} />
       </div>
 
+      <Recommendations recs={data.recommendations ?? []} />
+
       <Card>
         <SectionTitle
           title="Where roams land"
-          note="Each AP radio clients roamed onto, and the share that left them on a much weaker signal. A radio that takes many roams and leaves clients worse off usually reaches further than it serves well: lower its power or set a minimum RSSI."
+          note="Each AP radio clients roamed onto, and the share that left them on a much weaker signal. A radio that takes many roams and leaves clients worse off usually reaches further than it serves well: lower its transmit power (see Recommendations)."
         />
         <DataTable
           columns={[
@@ -305,6 +308,57 @@ function WifiHistoryBody({ data }: { data: WifiHistoryResponse }) {
         </span>
       )}
     </div>
+  );
+}
+
+const PRIORITY_STYLE: Record<HistoryRecommendation['priority'], { label: string; color: string }> = {
+  high: { label: 'High', color: 'var(--sev-p2)' },
+  medium: { label: 'Medium', color: 'var(--sev-p3)' },
+  low: { label: 'Low', color: 'var(--fg-muted)' },
+};
+
+function Recommendations({ recs }: { recs: HistoryRecommendation[] }) {
+  return (
+    <Card>
+      <SectionTitle
+        title="Recommendations"
+        note="What to change, worked out from this history. Make one change at a time and check back after a few days: this page will show whether roams improved."
+      />
+      {recs.length === 0 ? (
+        <span className="t-body" style={{ color: 'var(--fg-muted)' }}>
+          Nothing stands out: no radio leaves clients much worse off and no client is bouncing or
+          dropping often enough to act on.
+        </span>
+      ) : (
+        <ol className="flex flex-col gap-3">
+          {recs.map((r, i) => {
+            const p = PRIORITY_STYLE[r.priority] ?? PRIORITY_STYLE.low;
+            return (
+              <li
+                key={i}
+                className="flex flex-col gap-1 pl-3"
+                style={{ borderLeft: `3px solid ${p.color}` }}
+              >
+                <div className="flex items-baseline gap-2">
+                  <span className="t-caption tnum shrink-0" style={{ color: p.color }}>
+                    {p.label}
+                  </span>
+                  <span className="t-body" style={{ color: 'var(--fg)', fontWeight: 600 }}>
+                    {r.title}
+                  </span>
+                </div>
+                <span className="t-secondary" style={{ color: 'var(--fg-muted)' }}>
+                  {r.why}
+                </span>
+                <span className="t-secondary" style={{ color: 'var(--fg)' }}>
+                  {r.how}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Card>
   );
 }
 
