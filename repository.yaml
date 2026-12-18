@@ -5,5 +5,5 @@
 # find the add-on in ./addon. It is inert for every other use of this repo: not
 # read by the package, not shipped in the wheel, not touched by CI.
 name: UnifiOptimizer
-url: https://github.com/gneitzke/UnifiOptimizer
+url: https://github.com/Bandit/UnifiOptimizer
 maintainer: Gary Neitzke <6740929+gneitzke@users.noreply.github.com>

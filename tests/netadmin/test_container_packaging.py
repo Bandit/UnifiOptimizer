@@ -19,6 +19,7 @@ regresses:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -178,17 +179,15 @@ def test_addon_config_has_required_supervisor_keys(addon):
     assert addon["slug"] == "unifioptimizer"
 
 
-def test_addon_declares_the_port_unpublished(addon):
-    """Home Assistant publishes a mapped port on every interface, with no
-    loopback option. Reads are unauthenticated, so the default has to be null
-    and the user has to opt in from the Configuration tab."""
+def test_addon_publishes_the_dashboard_port_by_default(addon):
+    """The port is mapped to the same host port by default so the dashboard is
+    reachable without a manual mapping. Home Assistant publishes it on every
+    interface and reads are unauthenticated, so the port description has to
+    keep saying so."""
     ports = addon["ports"]
-    assert f"{DAEMON_PORT}/tcp" in ports
-    assert ports[f"{DAEMON_PORT}/tcp"] is None, (
-        "a non-null default port publishes the unauthenticated API on the LAN "
-        "the moment the add-on starts"
-    )
-    assert addon["ports_description"][f"{DAEMON_PORT}/tcp"]
+    assert ports[f"{DAEMON_PORT}/tcp"] == DAEMON_PORT
+    description = addon["ports_description"][f"{DAEMON_PORT}/tcp"]
+    assert "unauthenticated" in description
 
 
 def test_addon_ingress_is_off_until_the_spa_supports_a_base_path(addon):
@@ -240,9 +239,13 @@ def test_addon_run_maps_mcp_token_behind_a_has_value_guard():
 def test_addon_dockerfile_installs_a_pinned_published_wheel():
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text
+    # The exact wheel is downloaded alone and its sha256 checked before install;
     # [mcp] installs the optional MCP SDK too (docs/MCP_SERVER.md) so /mcp works
-    # out of the box; the version pin itself must still be exact.
-    assert 'unifioptimizer[mcp]==${NETADMIN_VERSION}"' in text
+    # out of the box.
+    assert "--no-deps" in text and '"unifioptimizer==${NETADMIN_VERSION}"' in text
+    assert re.search(r"^ARG NETADMIN_WHEEL_SHA256=[0-9a-f]{64}$", text, re.M)
+    assert '${NETADMIN_WHEEL_SHA256}  /tmp/wheels/${wheel}" | sha256sum -c -' in text
+    assert '"/tmp/wheels/${wheel}[mcp]"' in text
     # On musl a missing wheel would otherwise start a source build in an image
     # with no toolchain. Fail the build instead.
     assert "--only-binary=:all:" in text
