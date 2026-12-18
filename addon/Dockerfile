@@ -36,7 +36,7 @@ ARG BUILD_FROM
 FROM node:22-alpine AS web
 
 ARG UNIFIOPTIMIZER_REPO=https://github.com/Bandit/UnifiOptimizer.git
-ARG UNIFIOPTIMIZER_COMMIT=3993d2471f3758b91a8a0bb85b34d0b95680ef1e
+ARG UNIFIOPTIMIZER_COMMIT=95905b2e5fdb44fcbcfc8aa62e066da96de80366
 
 RUN apk add --no-cache git
 
