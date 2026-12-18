@@ -600,6 +600,82 @@ export const listDeviceOffenders = (windowS?: number, topN?: number) =>
 export const listClientOffenders = (windowS?: number, topN?: number) =>
   request<OffendersResponse>(`/api/clients/offenders${qs({ window_s: windowS, top_n: topN })}`);
 
+/** An AP (or a console with built-in radios) or client named in Wi-Fi history. */
+export interface HistoryRef {
+  entity_id: number | null;
+  mac: string | null;
+  name: string | null;
+}
+
+export interface HistoryRoam {
+  ts: number;
+  from_rssi: number;
+  to_rssi: number;
+  delta_db: number;
+  from_ap: HistoryRef | null;
+  to_ap: HistoryRef | null;
+  radio: string | null;
+}
+
+export interface HistoryClient {
+  client: HistoryRef;
+  roams: number;
+  judged_roams: number;
+  bad_roams: number;
+  max_roams_per_hour: number;
+  disconnects: number;
+  disconnects_after_bad_roam: number;
+  short_sessions: number;
+  connects: number;
+  roam_quality_episodes: number;
+  pingpong_episodes: number;
+  flaky_episodes: number;
+  roam_quality: { start_ts: number; end_ts: number; bad_roams: number; worst: HistoryRoam }[];
+  pingpong: { start_ts: number; end_ts: number; roams: number; level: 'suspicious' | 'definite' | 'burst' }[];
+  flaky: { start_ts: number; end_ts: number; disconnects: number; weighted: number }[];
+}
+
+export interface WifiHistoryResponse {
+  start_ts: number;
+  end_ts: number;
+  window_s: number;
+  first_event_ts: number | null;
+  last_event_ts: number | null;
+  thresholds: Record<string, number>;
+  events: { roams: number; disconnects: number; connects: number };
+  summary: {
+    clients: number;
+    judged_roams: number;
+    bad_roams: number;
+    weak_landings: number;
+    clients_with_roam_quality: number;
+    clients_with_pingpong: number;
+    clients_with_flaky: number;
+  };
+  clients: HistoryClient[];
+  landing: {
+    ap: HistoryRef | null;
+    radio: string | null;
+    roams: number;
+    bad_roams: number;
+    bad_share: number | null;
+    weak_landings: number;
+  }[];
+  paths: {
+    from_ap: HistoryRef | null;
+    to_ap: HistoryRef | null;
+    roams: number;
+    bad_roams: number;
+    bad_share: number | null;
+  }[];
+  band_changes: { from_radio: string | null; to_radio: string | null; roams: number }[];
+  disconnects_at: { ap: HistoryRef | null; radio: string | null; disconnects: number; weak: number }[];
+}
+
+/** The live roam/disconnect rules replayed over the stored event history. */
+export const getWifiHistory = (windowS?: number) =>
+  request<WifiHistoryResponse>(`/api/analytics/wifi-history${qs({ window_s: windowS })}`);
+
 export const ackIssue = (id: number) =>
   request<{ issue: IssueRow }>(`/api/issues/${id}/ack`, { method: 'POST' }).then(
     (r) => r.issue,

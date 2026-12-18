@@ -48,6 +48,12 @@ export default defineConfig({
       testMatch: /suppression\.spec\.ts/,
     },
     {
+      // Offenders -> Wi-Fi history (the detector replay over stored events).
+      // Self-contained: every /api/* call is mocked with page.route.
+      name: 'wifi-history-tests',
+      testMatch: /wifi-history\.spec\.ts/,
+    },
+    {
       name: 'auth-setup',
       testMatch: /auth\.setup\.ts/,
     },

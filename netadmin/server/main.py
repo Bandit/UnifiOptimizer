@@ -37,6 +37,7 @@ from netadmin.issues.store_repository import StoreIssueRepository
 from netadmin.logging import get_logger
 from netadmin.server.auth import ApiTokenAuthMiddleware
 from netadmin.server.mcp_mount import install_mcp_route, start_mcp, stop_mcp
+from netadmin.server.routers import analytics as analytics_router
 from netadmin.server.routers import changes as changes_router
 from netadmin.server.routers import events as events_router
 from netadmin.server.routers import fixes as fixes_router
@@ -482,6 +483,7 @@ def create_app(
     app.include_router(sle_router.router)
     app.include_router(inventory_router.router)
     app.include_router(inventory_router.offenders_router)
+    app.include_router(analytics_router.router)
     app.include_router(metrics_router.router)
     app.include_router(report_router.router)
     app.include_router(events_router.router)

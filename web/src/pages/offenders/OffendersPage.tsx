@@ -12,6 +12,7 @@ import {
   type OffenderRow,
 } from '../shared/api';
 import { usePageAsync } from '../shared/hooks';
+import { WifiHistoryPanel } from './WifiHistory';
 import {
   FAIL_MINUTE_DEFINITION,
   OFFENDER_BURDEN_DEFINITION,
@@ -42,9 +43,19 @@ import {
  * a client (so client-minutes is structurally 0 there, and a rendered 0 would
  * read as "this client lost nothing", which is false — its lost minutes are
  * attributed to its AP), and a client has no state timeline to be down on.
+ *
+ * A third surface, Wi-Fi history, replays the roam and disconnect detectors over
+ * the stored event history (WifiHistory.tsx). It lives here rather than in the
+ * sidebar because it answers the same question -- who is causing the grief --
+ * over the past days instead of the past hour.
  */
 
-type Surface = 'devices' | 'clients';
+type Surface = 'devices' | 'clients' | 'history';
+const SURFACE_LABEL: Record<Surface, string> = {
+  devices: 'Devices',
+  clients: 'Clients',
+  history: 'Wi-Fi history',
+};
 const WINDOW_OPTIONS = [
   { value: 86_400, label: '24 hours' },
   { value: 7 * 86_400, label: '7 days' },
@@ -55,13 +66,17 @@ const TOP_N = 50;
 export function OffendersPage() {
   const [params, setParams] = useSearchParams();
   const surface = (params.get('surface') as Surface) || 'devices';
-  const windowS = Number(params.get('window_s')) || 86_400;
+  // History defaults to the whole local retention: judging the backfill is its point.
+  const windowS =
+    Number(params.get('window_s')) || (surface === 'history' ? 30 * 86_400 : 86_400);
 
   const { data, loading, error } = usePageAsync(
     () =>
-      surface === 'devices'
-        ? listDeviceOffenders(windowS, TOP_N)
-        : listClientOffenders(windowS, TOP_N),
+      surface === 'history'
+        ? Promise.resolve(null)
+        : surface === 'devices'
+          ? listDeviceOffenders(windowS, TOP_N)
+          : listClientOffenders(windowS, TOP_N),
     [surface, windowS],
     { pollMs: 60_000 },
   );
@@ -159,10 +174,12 @@ export function OffendersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="t-page-title" style={{ color: 'var(--fg)' }}>
-            Top offenders
+            {surface === 'history' ? 'Wi-Fi history' : 'Top offenders'}
           </h2>
           <span className="t-secondary" style={{ color: 'var(--fg-muted)' }}>
-            {surface === 'devices'
+            {surface === 'history'
+              ? 'Roaming and disconnect problems across the stored event history, judged by the same rules as the live detectors.'
+              : surface === 'devices'
               ? 'Ranked by the minutes clients lost because of them, their severity-weighted open issues, and disconnect/roam churn. A device’s own downtime is shown, never ranked on.'
               : 'Ranked by their disconnect/roam churn and their own open issues. A client’s lost minutes are attributed to the AP that caused them, so they rank devices, not clients.'}
           </span>
@@ -175,20 +192,20 @@ export function OffendersPage() {
             role="group"
             aria-label="Offender surface"
           >
-            {(['devices', 'clients'] as Surface[]).map((s) => {
+            {(['devices', 'clients', 'history'] as Surface[]).map((s) => {
               const active = surface === s;
               return (
                 <button
                   key={s}
                   type="button"
                   onClick={() => patch({ surface: s })}
-                  className="h-8 px-3 t-caption cursor-pointer transition-colors capitalize"
+                  className="h-8 px-3 t-caption cursor-pointer transition-colors"
                   style={{
                     background: active ? 'var(--accent)' : 'transparent',
                     color: active ? 'var(--accent-fg)' : 'var(--fg-muted)',
                   }}
                 >
-                  {s}
+                  {SURFACE_LABEL[s]}
                 </button>
               );
             })}
@@ -210,6 +227,42 @@ export function OffendersPage() {
         </div>
       </div>
 
+      {surface === 'history' ? (
+        <WifiHistoryPanel windowS={windowS} />
+      ) : (
+        <OffenderTable
+          data={data ?? null}
+          loading={loading}
+          error={error}
+          surface={surface}
+          windowS={windowS}
+          rows={rows}
+          columns={columns}
+        />
+      )}
+    </div>
+  );
+}
+
+function OffenderTable({
+  data,
+  loading,
+  error,
+  surface,
+  windowS,
+  rows,
+  columns,
+}: {
+  data: Awaited<ReturnType<typeof listDeviceOffenders>> | null;
+  loading: boolean;
+  error: unknown;
+  surface: Surface;
+  windowS: number;
+  rows: OffenderRow[];
+  columns: Column<OffenderRow>[];
+}) {
+  return (
+    <>
       {data && (
         <span className="t-caption" style={{ color: 'var(--fg-subtle)' }}>
           {rows.length} ranked
@@ -257,7 +310,7 @@ export function OffendersPage() {
           }
         />
       )}
-    </div>
+    </>
   );
 }
 
