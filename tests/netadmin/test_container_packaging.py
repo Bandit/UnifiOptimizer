@@ -236,6 +236,37 @@ def test_addon_run_maps_mcp_token_behind_a_has_value_guard():
     assert "export NETADMIN_MCP_TOKEN" in run
 
 
+def test_addon_config_has_gateway_ip_option(addon):
+    """gateway_ip feeds the DNS/RTT probes; empty keeps auto-discovery, and the
+    schema otherwise only accepts a dotted IPv4 address (dnspython needs an IP
+    resolver)."""
+    assert addon["options"]["gateway_ip"] == ""
+    schema = addon["schema"]["gateway_ip"]
+    assert schema.startswith("match(") and schema.endswith(")?")
+    pattern = re.compile(schema[len("match(") : -len(")?")])
+    assert pattern.fullmatch("192.168.8.1")
+    # The shipped default is "", and Supervisor validates it against this
+    # pattern too: rejecting it would make the add-on's own defaults invalid.
+    assert pattern.fullmatch(addon["options"]["gateway_ip"])
+    for bad in ("router.local", "192.168.8", "192.168.8.1/24"):
+        assert not pattern.fullmatch(bad), bad
+
+
+def test_addon_run_maps_gateway_ip_behind_a_has_value_guard():
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert "bashio::config.has_value 'gateway_ip'" in run
+    assert "export PROBE__GATEWAY_IP" in run
+
+
+def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
+    """run.sh's PROBE__GATEWAY_IP must land on Settings.probe.gateway_ip, or the
+    add-on option silently does nothing."""
+    from netadmin.config import Settings
+
+    monkeypatch.setenv("PROBE__GATEWAY_IP", "192.168.8.1")
+    assert Settings(_env_file=None).probe.gateway_ip == "192.168.8.1"
+
+
 def test_addon_dockerfile_installs_a_pinned_published_wheel():
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text

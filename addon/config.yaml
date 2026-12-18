@@ -73,9 +73,16 @@ options:
   mcp_token: ""
   controller_host: ""
   controller_api_key: ""
+  gateway_ip: ""
 schema:
   log_level: list(debug|info|warning|error)
   api_token: password?
   mcp_token: password?
   controller_host: str?
   controller_api_key: password?
+  # Your router's LAN IPv4 address (e.g. 192.168.1.1), the target of the DNS
+  # and round-trip probes. Needed because 0.8.2 never records a UniFi gateway's
+  # own IP, so the probes' auto-discovery finds no address and they idle
+  # (probe.dns / probe.gw_rtt show "never"). Empty keeps auto-discovery; the
+  # pattern must accept "" because that is the shipped default above.
+  gateway_ip: match(^((\d{1,3}\.){3}\d{1,3})?$)?
