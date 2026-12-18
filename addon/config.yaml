@@ -6,8 +6,10 @@
 # describes the one add-on it contains. Full setup: docs/CONTAINER.md.
 #
 # `version` is kept in lockstep with pyproject.toml [project].version and with
-# the pinned install in Dockerfile, because the add-on installs the published
-# wheel of exactly that version. A test enforces all three agree.
+# NETADMIN_VERSION in Dockerfile, which builds the package from this fork at a
+# pinned commit and fails if that package's version differs. A test enforces
+# all three agree. Because the version only moves with a release, pick up a
+# change to an installed add-on with Rebuild, not Update.
 name: UnifiOptimizer
 version: "0.8.2"
 slug: unifioptimizer

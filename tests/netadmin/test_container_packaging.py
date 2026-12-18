@@ -267,20 +267,36 @@ def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
     assert Settings(_env_file=None).probe.gateway_ip == "192.168.8.1"
 
 
-def test_addon_dockerfile_installs_a_pinned_published_wheel():
+def test_addon_dockerfile_builds_the_fork_at_a_pinned_commit():
+    """The add-on builds the package from one exact commit of the fork (the
+    dashboard ships inside the package, so fork fixes need a source build), and
+    the build must refuse anything but that commit."""
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text
-    # The exact wheel is downloaded alone and its sha256 checked before install;
-    # [mcp] installs the optional MCP SDK too (docs/MCP_SERVER.md) so /mcp works
-    # out of the box.
-    assert "--no-deps" in text and '"unifioptimizer==${NETADMIN_VERSION}"' in text
-    assert re.search(r"^ARG NETADMIN_WHEEL_SHA256=[0-9a-f]{64}$", text, re.M)
-    assert '${NETADMIN_WHEEL_SHA256}  /tmp/wheels/${wheel}" | sha256sum -c -' in text
-    assert '"/tmp/wheels/${wheel}[mcp]"' in text
+    assert "ARG UNIFIOPTIMIZER_REPO=https://github.com/Bandit/UnifiOptimizer.git" in text
+    assert re.search(r"^ARG UNIFIOPTIMIZER_COMMIT=[0-9a-f]{40}$", text, re.M)
+    assert '--depth 1 origin "${UNIFIOPTIMIZER_COMMIT}"' in text
+    assert 'test "$(git rev-parse HEAD)" = "${UNIFIOPTIMIZER_COMMIT}"' in text
+    # The dashboard is built and bundled where the package expects it, and the
+    # wheel is checked for it before it is installed.
+    assert "npm ci" in text and "cp -r dist ../netadmin/_webui" in text
+    assert '"netadmin/_webui/index.html" in names' in text
+    # The one wheel installed is the locally built one of exactly this version,
+    # with [mcp] so /mcp works out of the box (docs/MCP_SERVER.md).
+    assert 'wheel="/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl"' in text
+    assert '"/tmp/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl[mcp]"' in text
     # On musl a missing wheel would otherwise start a source build in an image
     # with no toolchain. Fail the build instead.
     assert "--only-binary=:all:" in text
     assert "NETADMIN_DATA_DIR=/data" in text
+
+
+def test_addon_final_image_carries_no_build_tooling():
+    """Node, git and the source tree stay in the build stages."""
+    text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
+    final = text.rsplit("FROM ${BUILD_FROM}\n", 1)[1]
+    assert "npm" not in final and "git " not in final and "apk add" not in final
+    assert "COPY --from=wheel /wheels /tmp/wheels" in final
 
 
 def test_addon_build_covers_every_declared_arch(addon):
