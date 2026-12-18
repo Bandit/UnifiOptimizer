@@ -380,7 +380,7 @@ export default function SettingsPage() {
 
           <Section
             title="Software update"
-            description="Which version is installed, whether PyPI has a newer one, and how old that answer is (ARCHITECTURE §23)."
+            description="Which version is installed, whether GitHub has a newer release, and how old that answer is (ARCHITECTURE §23)."
           >
             <SoftwareUpdateSection />
           </Section>

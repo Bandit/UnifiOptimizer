@@ -64,7 +64,7 @@ fi
 
 # The DNS and round-trip probes' target (netadmin/config.py ProbeConfig, read
 # from the environment with "__" as the nesting delimiter). Auto-discovery from
-# the gateway entity never yields an address (as of 0.9.2) -- the gateway's own
+# the gateway entity never yields an address (as of 0.9.3) -- the gateway's own
 # IP is not recorded -- so without this the gateway probes never run. The DNS probe
 # uses the same address as its resolver unless probe.gateway_resolver is set.
 if bashio::config.has_value 'gateway_ip'; then

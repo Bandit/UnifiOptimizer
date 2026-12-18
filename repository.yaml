@@ -6,4 +6,4 @@
 # read by the package, not shipped in the wheel, not touched by CI.
 name: UnifiOptimizer
 url: https://github.com/Bandit/UnifiOptimizer
-maintainer: Gary Neitzke <6740929+gneitzke@users.noreply.github.com>
+maintainer: Bandit (https://github.com/Bandit)

@@ -76,7 +76,7 @@ export interface UpdateStatus {
   variant: UpdateVariant;
   self_upgrade_supported: boolean;
   checked_ts: number | null;
-  /** Whether *this* response's check reached PyPI (Gitea #47) — distinct from
+  /** Whether *this* response's check reached GitHub (Gitea #47) — distinct from
    * `checked_ts`, which is the last time any check succeeded. A cache read
    * (no live check, e.g. plain `GET /system/update`) is always `true` with a
    * `null` error; only a forced check that hit an exception reports `false`
@@ -87,6 +87,8 @@ export interface UpdateStatus {
   snoozed_until: number | null;
   upgrade_state: UpgradeState | null;
   release_url: string | null;
+  /** The latest release's wheel on GitHub, for a hand-run pip upgrade. */
+  wheel_url: string | null;
 }
 
 export type DismissMode = 'skip' | 'snooze';
@@ -171,7 +173,7 @@ export const dismissUpdate = (mode: DismissMode) =>
     body: JSON.stringify({ mode }),
   });
 
-/** `POST /api/system/update/check` — force a PyPI re-check right now. */
+/** `POST /api/system/update/check` — force a GitHub re-check right now. */
 export const forceCheckUpdate = () =>
   guarded<UpdateStatus>('/api/system/update/check', { method: 'POST' });
 

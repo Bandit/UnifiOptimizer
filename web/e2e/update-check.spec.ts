@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * Settings → Software update (docs/ARCHITECTURE.md §23). Self-contained: every
  * `/api/*` call is mocked with page.route, so this needs no daemon, no
- * controller and no auth-setup — and crucially never touches PyPI or the live
+ * controller and no auth-setup — and crucially never touches GitHub or the live
  * network.
  *
  * What it guards is the honesty contract of the "Check now" control, which is
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
  *      self-upgrade; instructions on a container install),
  *   2. up to date               → says so, and says when it last knew,
  *   3. the check itself failed  → `POST /system/update/check` answers 200 with
- *      the *cached* result when PyPI is unreachable, flagged by `checked: false`
+ *      the *cached* result when GitHub is unreachable, flagged by `checked: false`
  *      (and an `error` string) rather than left for the client to infer from a
  *      stalled `checked_ts` (Gitea #47). That case must read as unverified,
  *      never as "up to date".
@@ -71,14 +71,16 @@ const containerUpdateAvailable = {
   skipped_version: null,
   snoozed_until: null,
   upgrade_state: null,
-  release_url: 'https://pypi.org/project/unifioptimizer/0.7.2/',
+  release_url: 'https://github.com/Bandit/UnifiOptimizer/releases/tag/v0.7.2',
+  wheel_url: 'https://github.com/Bandit/UnifiOptimizer/releases/download/v0.7.2/unifioptimizer-0.7.2-py3-none-any.whl',
 };
 
 const upToDate = {
   ...containerUpdateAvailable,
   latest_version: '0.7.1',
   update_available: false,
-  release_url: 'https://pypi.org/project/unifioptimizer/0.7.1/',
+  release_url: 'https://github.com/Bandit/UnifiOptimizer/releases/tag/v0.7.1',
+  wheel_url: 'https://github.com/Bandit/UnifiOptimizer/releases/download/v0.7.1/unifioptimizer-0.7.1-py3-none-any.whl',
 };
 
 const pipUpdateAvailable = {
@@ -94,8 +96,8 @@ async function mockApi(
   page: Page,
   get: UpdatePayload,
   /** What `POST /system/update/check` answers. Defaults to a check that reached
-   *  PyPI (`checked_ts` moves to now, `checked: true`); pass a body with
-   *  `checked: false` (and an `error`) to simulate PyPI being unreachable,
+   *  GitHub (`checked_ts` moves to now, `checked: true`); pass a body with
+   *  `checked: false` (and an `error`) to simulate GitHub being unreachable,
    *  which is exactly what the endpoint does today. */
   post?: UpdatePayload,
 ) {
@@ -185,7 +187,7 @@ test.describe('Settings → Software update', () => {
     await expect(s.getByText('You are on 0.7.1, the latest release.')).toBeVisible();
   });
 
-  test('a check that never reached PyPI does not render as up to date', async ({ page }) => {
+  test('a check that never reached GitHub does not render as up to date', async ({ page }) => {
     // The real failure shape: 200, the stale cached body, `checked: false` and
     // an `error` naming why (Gitea #47) — never inferred from a stalled
     // `checked_ts` alone.
@@ -196,7 +198,7 @@ test.describe('Settings → Software update', () => {
     await s.getByRole('button', { name: 'Check now' }).click();
 
     await expect(
-      s.getByText("Couldn't reach PyPI, so this answer is unverified. (connection refused)"),
+      s.getByText("Couldn't reach GitHub, so this answer is unverified. (connection refused)"),
     ).toBeVisible();
     await expect(s.getByText('You are on 0.7.1, the latest release.')).toHaveCount(0);
     await expect(s.getByText(/Showing the last completed check/)).toBeVisible();
@@ -216,7 +218,7 @@ test.describe('Settings → Software update', () => {
 
     await s.getByRole('button', { name: 'Check now' }).click();
     await expect(
-      s.getByText("Couldn't reach PyPI, so this answer is unverified. (timed out)"),
+      s.getByText("Couldn't reach GitHub, so this answer is unverified. (timed out)"),
     ).toBeVisible();
     await expect(
       s.getByText(/0\.7\.2 was available, and you are on 0\.7\.1\./),
@@ -316,7 +318,7 @@ for (const theme of ['light', 'dark'] as const) {
           await gotoSettings(page, theme);
           await section(page).getByRole('button', { name: 'Check now' }).click();
           await expect(
-            section(page).getByText("Couldn't reach PyPI, so this answer is unverified."),
+            section(page).getByText("Couldn't reach GitHub, so this answer is unverified."),
           ).toBeVisible();
         },
       ],

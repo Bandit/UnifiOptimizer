@@ -7,7 +7,7 @@ into tracked issues.
 ## Install
 
 1. Settings, Add-ons, Add-on store.
-2. Three-dot menu, Repositories, add `https://github.com/gneitzke/UnifiOptimizer`.
+2. Three-dot menu, Repositories, add `https://github.com/Bandit/UnifiOptimizer`.
 3. Install UnifiOptimizer from the list that appears.
 
 ## Before it is reachable

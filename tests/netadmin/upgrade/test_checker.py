@@ -1,7 +1,7 @@
-"""VersionChecker: the PyPI version-check job and its app_meta cache.
+"""VersionChecker: the GitHub release version-check job and its app_meta cache.
 
 Every real network call goes through ``respx`` against the exact
-``https://pypi.org/pypi/unifioptimizer/json`` URL; no test opens a socket. The
+``releases/latest`` API URL; no test opens a socket. The
 background loop's timing is driven by an injected fake sleeper synchronised
 with ``asyncio.Event``s rather than real delays or ``asyncio.sleep(0)`` step
 counting, so these tests are deterministic regardless of how many internal
@@ -20,7 +20,12 @@ import respx
 
 from netadmin.config import Settings
 from netadmin.store.repository import Repository
-from netadmin.upgrade.checker import PYPI_URL, VersionChecker, build_version_checker, parse_version
+from netadmin.upgrade.checker import (
+    LATEST_RELEASE_API,
+    VersionChecker,
+    build_version_checker,
+    parse_version,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -58,8 +63,8 @@ def settings(tmp_db_path: Path) -> Settings:
     return Settings(_env_file=None, db_path=tmp_db_path)
 
 
-def _pypi_response(version: str) -> httpx.Response:
-    return httpx.Response(200, json={"info": {"version": version}})
+def _release_response(version: str) -> httpx.Response:
+    return httpx.Response(200, json={"tag_name": f"v{version}", "draft": False})
 
 
 # --------------------------------------------------------------------------- #
@@ -69,7 +74,7 @@ def _pypi_response(version: str) -> httpx.Response:
 
 @respx.mock
 async def test_check_now_caches_the_latest_version(settings: Settings, store: Any) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("9.9.9"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("9.9.9"))
     checker = VersionChecker(settings, store, wall_clock=lambda: 1_000)
 
     status = await checker.check_now()
@@ -85,7 +90,7 @@ async def test_check_now_caches_the_latest_version(settings: Settings, store: An
 async def test_check_now_sends_no_body_and_a_versioned_user_agent(
     settings: Settings, store: Any
 ) -> None:
-    route = respx.get(PYPI_URL).mock(return_value=_pypi_response("1.0.0"))
+    route = respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("1.0.0"))
     checker = VersionChecker(settings, store)
 
     await checker.check_now()
@@ -98,7 +103,7 @@ async def test_check_now_sends_no_body_and_a_versioned_user_agent(
 
 @respx.mock
 async def test_update_available_true_when_latest_is_newer(settings: Settings, store: Any) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("999.0.0"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("999.0.0"))
     checker = VersionChecker(settings, store)
 
     status = await checker.check_now()
@@ -111,7 +116,7 @@ async def test_update_available_true_when_latest_is_newer(settings: Settings, st
 async def test_update_available_false_when_latest_is_not_newer(
     settings: Settings, store: Any
 ) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("0.0.1"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("0.0.1"))
     checker = VersionChecker(settings, store)
 
     status = await checker.check_now()
@@ -127,12 +132,12 @@ async def test_update_available_false_when_latest_is_not_newer(
 
 @respx.mock
 async def test_network_failure_keeps_the_previous_cache(settings: Settings, store: Any) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("2.0.0"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("2.0.0"))
     checker = VersionChecker(settings, store, wall_clock=lambda: 1_000)
     first = await checker.check_now()
     assert first.latest_version == "2.0.0"
 
-    respx.get(PYPI_URL).mock(side_effect=httpx.ConnectError("no route"))
+    respx.get(LATEST_RELEASE_API).mock(side_effect=httpx.ConnectError("no route"))
     second = await checker.check_now()
 
     assert second.latest_version == "2.0.0"  # unchanged: the stale cache survives
@@ -144,7 +149,7 @@ async def test_network_failure_keeps_the_previous_cache(settings: Settings, stor
 async def test_successful_check_reports_checked_true_and_no_error(
     settings: Settings, store: Any
 ) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("3.0.0"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("3.0.0"))
     checker = VersionChecker(settings, store)
 
     status = await checker.check_now()
@@ -158,20 +163,20 @@ async def test_successful_check_reports_checked_true_and_no_error(
 async def test_failed_check_reports_checked_false_with_an_error_but_keeps_the_cache(
     settings: Settings, store: Any
 ) -> None:
-    """Gitea #47: a caller must be able to tell "PyPI says you're current"
-    from "PyPI was unreachable, here's the stale answer" -- the stale
+    """Gitea #47: a caller must be able to tell "GitHub says you're current"
+    from "GitHub was unreachable, here's the stale answer" -- the stale
     ``checked_ts``/``latest_version`` are unchanged, but ``checked`` flips to
     ``False`` for this attempt and ``error`` names the failure. This fails
     against pre-fix code: ``VersionStatus`` has no ``checked``/``error``
     fields at all.
     """
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("2.0.0"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("2.0.0"))
     checker = VersionChecker(settings, store, wall_clock=lambda: 1_000)
     first = await checker.check_now()
     assert first.checked is True
     assert first.error is None
 
-    respx.get(PYPI_URL).mock(side_effect=httpx.ConnectError("no route"))
+    respx.get(LATEST_RELEASE_API).mock(side_effect=httpx.ConnectError("no route"))
     second = await checker.check_now()
 
     assert second.checked is False
@@ -186,7 +191,7 @@ async def test_failed_check_reports_checked_false_with_an_error_but_keeps_the_ca
 async def test_error_message_is_truncated_to_200_chars(settings: Settings, store: Any) -> None:
     long_reason = "x" * 500
     checker = VersionChecker(settings, store)
-    respx.get(PYPI_URL).mock(side_effect=httpx.ConnectError(long_reason))
+    respx.get(LATEST_RELEASE_API).mock(side_effect=httpx.ConnectError(long_reason))
 
     status = await checker.check_now()
 
@@ -213,7 +218,7 @@ async def test_cached_status_and_background_loop_success_default_to_checked_true
 async def test_http_error_status_keeps_cache_and_never_raises(
     settings: Settings, store: Any
 ) -> None:
-    respx.get(PYPI_URL).mock(return_value=httpx.Response(503))
+    respx.get(LATEST_RELEASE_API).mock(return_value=httpx.Response(503))
     checker = VersionChecker(settings, store)
 
     status = await checker.check_now()  # must not raise
@@ -227,13 +232,42 @@ async def test_http_error_status_keeps_cache_and_never_raises(
 async def test_malformed_version_string_is_rejected_not_cached(
     settings: Settings, store: Any
 ) -> None:
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("not-a-version"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("not-a-version"))
     checker = VersionChecker(settings, store)
 
     status = await checker.check_now()
 
     assert status.latest_version is None
     assert store.get_app_meta("update.latest_version") is None
+    await checker.stop()
+
+
+@respx.mock
+async def test_no_published_release_is_a_clear_failed_check(settings: Settings, store: Any) -> None:
+    respx.get(LATEST_RELEASE_API).mock(return_value=httpx.Response(404))
+    checker = VersionChecker(settings, store)
+
+    status = await checker.check_now()
+
+    assert status.checked is False
+    assert status.error == "no release has been published yet"
+    assert status.latest_version is None
+    await checker.stop()
+
+
+@respx.mock
+async def test_release_tags_with_or_without_a_v_and_odd_tags(
+    settings: Settings, store: Any
+) -> None:
+    route = respx.get(LATEST_RELEASE_API)
+    checker = VersionChecker(settings, store)
+
+    route.mock(return_value=httpx.Response(200, json={"tag_name": "1.2.3"}))
+    assert (await checker.check_now()).latest_version == "1.2.3"
+    assert route.calls.last.request.headers["Accept"] == "application/vnd.github+json"
+    route.mock(return_value=httpx.Response(200, json={"tag_name": None}))
+    status = await checker.check_now()
+    assert status.checked is False and status.latest_version == "1.2.3"  # cache kept
     await checker.stop()
 
 
@@ -293,7 +327,7 @@ async def test_loop_checks_once_then_sleeps_for_the_configured_interval(
     tmp_db_path: Path, store: Any
 ) -> None:
     settings = Settings(_env_file=None, db_path=tmp_db_path, updates={"interval_s": 111})
-    respx.get(PYPI_URL).mock(return_value=_pypi_response("1.2.3"))
+    respx.get(LATEST_RELEASE_API).mock(return_value=_release_response("1.2.3"))
 
     sleeps: list[float] = []
     reached_interval_sleep = asyncio.Event()

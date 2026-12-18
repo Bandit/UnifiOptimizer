@@ -246,7 +246,7 @@ class UpdatesConfig(BaseModel):
     """Self-update version-check cadence (section 23).
 
     Nothing here is a credential and nothing here enables the pip self-upgrade
-    runner (a later phase); this block only gates the read-only PyPI check
+    runner (a later phase); this block only gates the read-only release check
     that powers the "an update is available" banner. ``check`` defaults on --
     the check sends nothing but a ``GET`` and a ``User-Agent`` naming this
     build's version, so there is no spend or write risk in leaving it on -- but
@@ -255,7 +255,7 @@ class UpdatesConfig(BaseModel):
     """
 
     check: bool = True
-    # Six hours. A daily check meant a release could sit on PyPI most of a day
+    # Six hours. A daily check meant a release could sit unnoticed most of a day
     # before the banner mentioned it, which reads as the check being broken
     # rather than merely patient. Six is frequent enough that a release lands
     # the same working session and still only four GETs a day. Anyone wanting

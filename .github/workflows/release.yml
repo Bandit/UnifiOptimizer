@@ -1,17 +1,17 @@
 name: Release
 
-# Build the wheel WITH the web UI bundled inside it, then publish to PyPI on a
-# version tag using Trusted Publishing (OIDC) — no API token stored in the repo.
+# Build the wheel WITH the web UI bundled inside it, then publish it as a GitHub
+# release of this repository on a version tag. The project is published here,
+# not on PyPI: the daemon's update check reads this repository's latest release
+# and the pip self-upgrade downloads its wheel (netadmin/upgrade/source.py).
 #
-# ONE-TIME HUMAN SETUP (not done by this workflow):
-#   1. Create the PyPI project "unifioptimizer" (or reserve the name).
-#   2. On PyPI → the project → Publishing → add a Trusted Publisher:
-#        Owner:            gneitzke
-#        Repository:       UnifiOptimizer
-#        Workflow name:    release.yml
-#        Environment name: pypi
-#   3. Create a GitHub Environment named "pypi" (Settings → Environments).
-# After that, pushing a tag like `v0.1.0` builds and publishes automatically.
+# To release: bump the version on main as usual, then push a matching tag:
+#   git tag v0.9.3 <release commit> && git push origin v0.9.3
+# The build refuses a tag that does not match pyproject.toml's version.
+#
+# ONE-TIME SETUP: a fork starts with workflows switched off. Open the
+# repository's Actions tab once and enable them. Nothing else is needed; the
+# release is created with the workflow's own GITHUB_TOKEN.
 
 on:
   push:
@@ -43,6 +43,15 @@ jobs:
       - name: Build and bundle the web UI
         run: python tools/build_web.py
 
+      - name: Check the tag matches the package version
+        run: |
+          set -euo pipefail
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${version}"
+            exit 1
+          fi
+
       - name: Build sdist and wheel
         run: |
           python -m pip install --upgrade pip build
@@ -66,18 +75,32 @@ jobs:
           path: dist/
 
   publish:
-    name: Publish to PyPI (Trusted Publishing)
+    name: Publish the GitHub release
     needs: build
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write # OIDC token for Trusted Publishing
+      contents: write # create the release and upload its assets
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download dist artifact
         uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist/
 
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Create the release with the wheel and sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          # This version's CHANGELOG section, if it has one, as the notes.
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release ${GITHUB_REF_NAME}." > notes.md
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "${GITHUB_REF_NAME}" --notes-file notes.md --verify-tag

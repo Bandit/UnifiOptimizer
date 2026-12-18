@@ -141,8 +141,8 @@ Recommended settings for `main` branch:
 Add to your README.md:
 
 ```markdown
-[![CI Pipeline](https://github.com/gneitzke/UnifiOptimizer/workflows/CI%20Pipeline/badge.svg)](https://github.com/gneitzke/UnifiOptimizer/actions)
-[![Security Scan](https://github.com/gneitzke/UnifiOptimizer/workflows/CI%20Pipeline/badge.svg?job=security-scan)](https://github.com/gneitzke/UnifiOptimizer/actions)
+[![CI Pipeline](https://github.com/Bandit/UnifiOptimizer/workflows/CI%20Pipeline/badge.svg)](https://github.com/Bandit/UnifiOptimizer/actions)
+[![Security Scan](https://github.com/Bandit/UnifiOptimizer/workflows/CI%20Pipeline/badge.svg?job=security-scan)](https://github.com/Bandit/UnifiOptimizer/actions)
 ```
 
 ## 🐛 Critical Bug Fix Validation

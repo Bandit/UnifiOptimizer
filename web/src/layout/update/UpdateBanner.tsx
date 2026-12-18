@@ -86,6 +86,7 @@ export function UpdateBanner() {
         <HowToUpdatePanel
           method={status.install_method}
           variant={status.variant}
+          wheelUrl={status.wheel_url}
           onClose={() => setSheet('none')}
         />
       )}

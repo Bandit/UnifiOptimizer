@@ -16,7 +16,8 @@ import type { InstallMethod, UpdateVariant } from '../../api/update';
  *     Supervisor owns the image)
  *   - source: `git pull && bash install.sh`
  *   - pip without self-upgrade support (a system-wide or VCS install): the
- *     plain `pip install --upgrade` a human would run by hand
+ *     `pip install --upgrade` of the release's wheel a human would run by hand
+ *     (the project is published as GitHub release wheels, not on PyPI)
  */
 
 interface Content {
@@ -25,7 +26,11 @@ interface Content {
   command?: string;
 }
 
-function contentFor(method: InstallMethod, variant: UpdateVariant): Content {
+function contentFor(
+  method: InstallMethod,
+  variant: UpdateVariant,
+  wheelUrl: string | null,
+): Content {
   switch (method) {
     case 'container':
       return variant === 'macmini'
@@ -52,11 +57,16 @@ function contentFor(method: InstallMethod, variant: UpdateVariant): Content {
       };
     case 'pip':
     default:
-      return {
-        title: 'Update the pip install',
-        body: 'This install could not be confirmed as a self-updatable virtual environment, so update it by hand:',
-        command: 'pip install --upgrade unifioptimizer',
-      };
+      return wheelUrl
+        ? {
+            title: 'Update the pip install',
+            body: 'This install could not be confirmed as a self-updatable virtual environment, so update it by hand:',
+            command: `pip install --upgrade ${wheelUrl}`,
+          }
+        : {
+            title: 'Update the pip install',
+            body: 'This install could not be confirmed as a self-updatable virtual environment. Install the latest release wheel from GitHub by hand once a check has found it.',
+          };
   }
 }
 
@@ -72,14 +82,17 @@ async function copy(text: string): Promise<boolean> {
 export function HowToUpdatePanel({
   method,
   variant,
+  wheelUrl = null,
   onClose,
 }: {
   method: InstallMethod;
   variant: UpdateVariant;
+  /** The latest release's wheel (`wheel_url`), for the hand-run pip command. */
+  wheelUrl?: string | null;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const { title, body, command } = contentFor(method, variant);
+  const { title, body, command } = contentFor(method, variant, wheelUrl);
 
   const onCopy = async () => {
     if (!command) return;
@@ -140,7 +153,11 @@ export function HowToUpdatePanel({
             className="flex items-center justify-between gap-3 px-3 h-10 rounded-control mb-4"
             style={{ background: 'var(--canvas)', border: '1px solid var(--hairline)' }}
           >
-            <code className="font-mono truncate" style={{ fontSize: 13, color: 'var(--fg)' }}>
+            <code
+              className="font-mono truncate"
+              title={command}
+              style={{ fontSize: 13, color: 'var(--fg)' }}
+            >
               {command}
             </code>
             <button

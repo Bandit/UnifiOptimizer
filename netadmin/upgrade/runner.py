@@ -14,8 +14,10 @@ crash mid-upgrade leaves an honest trail:
    (``self_upgrade_supported``); the journal is idle (checked structurally, by
    requiring the journal already be in :data:`PHASE_STARTING`, never re-entered);
    free disk is at least twice the live venv plus the database. Then
-   ``pip download`` the target into a cache dir -- pip verifies the sha256 itself,
-   so a corrupt download dies here without touching anything live.
+   ``pip download`` the target's wheel from its GitHub release
+   (:mod:`netadmin.upgrade.source`), with its dependencies from the package
+   index, into a cache dir -- a failed or corrupt download dies here without
+   touching anything live.
 2. **Stage** -- a fresh venv at ``data/upgrade/venv-<target>``, installed offline
    from that cache. The live venv is untouched.
 3. **Smoke test** -- the staged build against a *copy* of the real data: an online
@@ -90,6 +92,7 @@ from netadmin.upgrade.journal import (
     read_journal,
     write_journal,
 )
+from netadmin.upgrade.source import wheel_url
 
 __all__ = ["RunnerError", "RunnerDeps", "RunnerPaths", "run_upgrade"]
 
@@ -321,7 +324,7 @@ def _download(target_version: str, paths: RunnerPaths, deps: RunnerDeps) -> None
             "-m",
             "pip",
             "download",
-            f"{_DIST_NAME}=={target_version}",
+            f"{_DIST_NAME} @ {wheel_url(target_version)}",
             "--dest",
             str(paths.cache_dir),
         ],
