@@ -31,7 +31,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping, Optional
 
-from netadmin.domain.entities import Finding
+from netadmin.domain.entities import Entity, Finding
 from netadmin.domain.types import EntityType
 from netadmin.fixes.models import ActionType, FixPlan, FixStep, Precondition, RiskLevel
 
@@ -75,6 +75,7 @@ def plan_fix(
     device: Optional[Mapping[str, Any]] = None,
     devices: Optional[Mapping[str, Mapping[str, Any]]] = None,
     issue_id: Optional[int] = None,
+    parent_name: Optional[str] = None,
 ) -> FixPlan:
     """Map a finding to a :class:`FixPlan`.
 
@@ -83,18 +84,21 @@ def plan_fix(
     ``devices`` is the same thing keyed by lower-cased MAC, for a site-scoped
     finding whose fix touches several devices at once (the per-band channel
     re-plan); every other template reads ``device`` alone.
+    ``parent_name`` is the name of the device a port or radio belongs to, so an
+    advisory can say where to look; without it the device snapshot's name is used,
+    then the MAC.
     When a template needs a snapshot it does not have, or the evidence describes a
     sub-case with no safe automatic fix, the planner returns an advisory plan rather
     than guessing.
     """
     key = finding.detector_key
-    native = finding.entity.native_id
+    subject = subject_label(finding.entity, parent_name or (device or {}).get("name"))
 
     if key in PHYSICAL_REFUSAL_KEYS:
         return _advisory(
             finding,
             issue_id,
-            _physical_note(key, native),
+            _physical_note(key, subject),
         )
 
     if key == "wifi.min_rssi_misconfig":
@@ -104,7 +108,7 @@ def plan_fix(
     if key == "wifi.tx_power_loud":
         return _plan_tx_power_step_down(finding, device, issue_id)
     if key == "wired.port_flapping":
-        return _plan_poe_power_cycle(finding, device, issue_id)
+        return _plan_poe_power_cycle(finding, subject, issue_id)
 
     return _advisory(finding, issue_id, _manual_guidance(key))
 
@@ -452,9 +456,7 @@ def _plan_tx_power_step_down(
     )
 
 
-def _plan_poe_power_cycle(
-    finding: Finding, device: Optional[Mapping[str, Any]], issue_id: Optional[int]
-) -> FixPlan:
+def _plan_poe_power_cycle(finding: Finding, subject: str, issue_id: Optional[int]) -> FixPlan:
     """Recommend a PoE port power-cycle -- **advisory only**.
 
     A flapping port whose PoE draw drops to zero between flaps is a device stuck in
@@ -487,7 +489,7 @@ def _plan_poe_power_cycle(
     return _advisory(
         finding,
         issue_id,
-        f"Power-cycle PoE on port {port_idx} of {sw_mac} to break the reboot loop. "
+        f"Power-cycle PoE on {subject} to break the reboot loop. "
         "A power-cycle is a transient command with no stored state to restore, so "
         "there is no automatic rollback; issue it manually from the controller "
         "(Devices -> port -> Power Cycle) once you have confirmed the device is "
@@ -530,22 +532,44 @@ def _advisory(finding: Finding, issue_id: Optional[int], note: str) -> FixPlan:
     )
 
 
-def _physical_note(key: str, native: str) -> str:
+#: How a radio's band code reads to a person.
+_BAND_LABEL = {"ng": "2.4 GHz", "na": "5 GHz", "6e": "6 GHz"}
+
+
+def subject_label(entity: Entity, parent_name: Optional[str] = None) -> str:
+    """Where a person finds the finding's entity: ``"Hallway Switch, Port 5"``.
+
+    A port reads as its device and its own name (``Port 5``, ``SFP+ 1``); a radio
+    as its device and band (``"Attic AP 5 GHz"``), since a radio's own name is an
+    interface (``wifi1``). Without the device's name the MAC stands in for it.
+    Anything else is its own name, then its native id.
+    """
+    native = entity.native_id
+    if entity.entity_type in (EntityType.PORT, EntityType.RADIO) and ":" in native:
+        device, _, last = native.rpartition(":")
+        owner = parent_name or device
+        if entity.entity_type == EntityType.PORT:
+            return f"{owner}, {entity.name or f'port {last}'}"
+        return f"{owner} {_BAND_LABEL.get(last, last)}"
+    return entity.name or native
+
+
+def _physical_note(key: str, subject: str) -> str:
     notes = {
         "wired.bad_cable": (
-            f"{native}: replace or reseat the cable/SFP and re-test the run. "
+            f"{subject}: replace or reseat the cable/SFP and re-test the run. "
             "No controller setting fixes a physical link fault."
         ),
         "wifi.mesh_uplink": (
-            f"{native}: the wireless uplink RSSI is too weak. Reposition the AP, add a "
+            f"{subject}: the wireless uplink RSSI is too weak. Reposition the AP, add a "
             "wired backhaul, or add a relay node. Not a controller-side change."
         ),
         "net.coverage_hole": (
-            f"{native}: clients see no acceptable AP here. Add or reposition an AP to "
+            f"{subject}: clients see no acceptable AP here. Add or reposition an AP to "
             "cover the dead zone. Not a controller-side change."
         ),
     }
-    return notes.get(key, f"{native}: manual, on-site remediation required.")
+    return notes.get(key, f"{subject}: manual, on-site remediation required.")
 
 
 def _band_code(finding: Finding) -> Optional[str]:
