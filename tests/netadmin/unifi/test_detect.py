@@ -194,7 +194,7 @@ async def test_detect_real_cloudkey_gen2_plus_recommends_api_key():
     report = format_console_report(info, host)
     assert "CloudKey Gen2 Plus" in report
     assert "Create the API key:" in report
-    assert "open Integrations from the left-hand sidebar" in report
+    assert "open Integrations (the plug icon) from the left-hand sidebar" in report
     assert "Settings -> Control Plane -> Integrations" in report  # older builds
     assert "UNIFI_API_KEY=<paste-your-api-key>" in report
     assert "UNIFI_USERNAME" not in report  # not the cookie path

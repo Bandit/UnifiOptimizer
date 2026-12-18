@@ -136,7 +136,7 @@ def test_report_api_key_branch_shows_integrations_steps():
     assert "UniFi Dream Machine Pro" in report
     assert "udm_pro" in report
     assert "Create the API key:" in report
-    assert "open Integrations from the left-hand sidebar" in report
+    assert "open Integrations (the plug icon) from the left-hand sidebar" in report
     assert "Settings -> Control Plane -> Integrations" in report  # older builds
     assert "supported (Network 9.0+)" in report
     assert "UNIFI_API_KEY=<paste-your-api-key>" in report

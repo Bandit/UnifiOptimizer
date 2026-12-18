@@ -36,7 +36,7 @@ const DETECT_OK = {
     api_key_status: 'supported',
     steps: [
       'Browse to https://<cloudkey-ip> and open the UniFi Network application.',
-      'In the Network application, open Integrations from the left-hand sidebar (on older versions: Settings -> Control Plane -> Integrations).',
+      'In the Network application, open Integrations (the plug icon) from the left-hand sidebar (on older versions: Settings -> Control Plane -> Integrations).',
       'Click Create API Key, name it, and copy the key (shown only once).',
     ],
   },
@@ -144,7 +144,9 @@ test.describe('Fresh install onboarding', () => {
     // Detection result: honest "Found:" line, the playbook steps, and the link.
     await expect(page.getByText(/Found:.*CloudKey Gen2 Plus/)).toBeVisible();
     await expect(
-      page.getByText('open Integrations from the left-hand sidebar', { exact: false }),
+      page.getByText('open Integrations (the plug icon) from the left-hand sidebar', {
+        exact: false,
+      }),
     ).toBeVisible();
     const openLink = page.getByRole('link', { name: /Open my controller/ });
     await expect(openLink).toHaveAttribute('target', '_blank');

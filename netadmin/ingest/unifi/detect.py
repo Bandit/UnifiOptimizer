@@ -164,8 +164,9 @@ class Playbook:
 # sidebar, and Settings -> Control Plane no longer has it; earlier 9.x/10.x
 # builds keep it under Settings -> Control Plane. The step names both.
 _APIKEY_TAIL = (
-    "In the Network application, open Integrations from the left-hand sidebar "
-    "(on older versions: Settings -> Control Plane -> Integrations).",
+    "In the Network application, open Integrations (the plug icon) from the "
+    "left-hand sidebar (on older versions: Settings -> Control Plane -> "
+    "Integrations).",
     "Click Create API Key, name it (e.g. 'unifioptimizer'), and copy the key — "
     "it is shown only once, at creation.",
 )
