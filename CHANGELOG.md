@@ -6,6 +6,24 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The app has an icon on its Home Assistant card and a logo on its Info tab,
+  instead of the generic puzzle piece.
+
+### Changed
+
+- The documentation treats the Home Assistant app as the way to run
+  UnifiOptimizer. The README opens with installing it, with a button that adds
+  the repository to Home Assistant, and covers updating, network exposure and
+  connecting Claude in app terms. Installing a release wheel with pip is no
+  longer documented; Docker and a source checkout move to a "Running outside
+  Home Assistant" section. The app's Documentation tab now lists the
+  `gateway_ip` option and says the dashboard port is published by default.
+  The app's build and release notes move to `docs/HOME_ASSISTANT_APP.md`, and
+  `docs/CONTAINER.md` covers Docker only. Wording follows Home Assistant's
+  rename of add-ons to apps, including the dashboard's update instructions.
+
 ## [0.9.3] — 2026-12-19
 
 ### Changed

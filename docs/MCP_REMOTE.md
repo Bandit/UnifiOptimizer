@@ -12,7 +12,14 @@ answering after the daemon stops.
 
 ## Before you start
 
-On the daemon host:
+**In the Home Assistant app**, set `mcp_token` on the app's Configuration tab to
+a long random string (for example `openssl rand -base64 32`) and restart the
+app. The URL is `http://<home-assistant>:8765/mcp` and the bearer token is the
+value you set. Skip to the client you use below; the rest of this section is
+for running outside Home Assistant, and token rotation in the app is just
+changing the option and restarting.
+
+Outside Home Assistant, on the daemon host:
 
 ```bash
 pip install "unifioptimizer[mcp]"    # the daemon needs the extra too, not just the client

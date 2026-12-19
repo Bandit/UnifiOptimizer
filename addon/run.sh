@@ -19,7 +19,7 @@ export DB_PATH=/data/netadmin.db
 export NETADMIN_NO_BROWSER=1
 
 # Baked in, not detected: self-update (docs/ARCHITECTURE.md section 23) must
-# tell an add-on user "Settings -> Add-ons -> UnifiOptimizer -> Update", never
+# tell an app user to update from Home Assistant, never
 # a pip self-upgrade (there is no writable venv here to upgrade) or a bare
 # "container" host command (Home Assistant owns this container's lifecycle).
 export NETADMIN_INSTALL_METHOD=addon

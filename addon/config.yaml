@@ -1,9 +1,11 @@
-# Home Assistant add-on manifest for UnifiOptimizer.
+# Home Assistant app manifest for UnifiOptimizer (Home Assistant called apps
+# "add-ons" until 2026.2; the manifest format is unchanged).
 #
-# Installed by adding this GitHub repository as an add-on repository in Home
-# Assistant (Settings -> Add-ons -> Add-on store -> three dots -> Repositories).
+# Installed by adding this GitHub repository as an app repository in Home
+# Assistant (Settings -> Apps -> Install app -> menu -> Repositories).
 # The repository-level manifest is repository.yaml at the repo root; this file
-# describes the one add-on it contains. Full setup: docs/CONTAINER.md.
+# describes the one app it contains. How it is built and released:
+# docs/HOME_ASSISTANT_APP.md.
 #
 # `version` is kept in lockstep with pyproject.toml [project].version and with
 # NETADMIN_VERSION in Dockerfile, which builds the package from this fork at a
@@ -40,7 +42,7 @@ boot: auto
 # against the Home Assistant root instead of the add-on, so assets, API calls,
 # and the WebSocket would all 404. Turning ingress on before the SPA learns a
 # runtime base path would ship a blank page, so the port is the honest surface
-# for now. Tracked as a follow-up in docs/CONTAINER.md.
+# for now. Tracked as a follow-up in docs/HOME_ASSISTANT_APP.md.
 ingress: false
 panel_icon: mdi:wifi-cog
 

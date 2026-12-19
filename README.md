@@ -1,44 +1,91 @@
 # UnifiOptimizer
 
-**The incident engine for UniFi.** A UniFi controller discards its fine-grained
-stats after about a day. UnifiOptimizer keeps that history and turns it into tracked
-issues: it notices when something starts misbehaving, rules out the obvious false
-alarms, names the root cause, scores how much your users actually felt it, and
-proposes a fix you approve and can revert in one click.
+**The incident engine for UniFi, as a Home Assistant app.** A UniFi controller
+discards its fine-grained stats after about a day. UnifiOptimizer keeps that
+history and turns it into tracked issues: it notices when something starts
+misbehaving, rules out the obvious false alarms, names the root cause, scores how
+much your users actually felt it, and proposes a fix you approve and can revert in
+one click.
 
 Ask it "when did this start" and it answers, because it was watching.
 
-Maintained at [Bandit/UnifiOptimizer](https://github.com/Bandit/UnifiOptimizer), a fork of
-[gneitzke/UnifiOptimizer](https://github.com/gneitzke/UnifiOptimizer). Releases
-are published here as GitHub releases, not on PyPI.
+It runs as an app on your Home Assistant server, next to everything else that
+watches your home. Add this repository to Home Assistant, install the app, paste a
+UniFi API key, and it starts building history.
 
-One `pip install`, one Python process, MIT licensed.
+[![Add this repository to your Home Assistant.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBandit%2FUnifiOptimizer)
+
+Maintained at [Bandit/UnifiOptimizer](https://github.com/Bandit/UnifiOptimizer), a fork of
+[gneitzke/UnifiOptimizer](https://github.com/gneitzke/UnifiOptimizer). MIT licensed.
 
 ![A walkthrough: the dashboard with an 87/100 health score and six service-level trends, the tracked issue list, then one issue opened to show its evidence, the confounders that were ruled out, and its full lifecycle from detected through fix applied to verified.](docs/img/demo.gif)
 
 Every issue carries its whole history: when it was first detected, when it got worse,
 what was ruled out, the fix that was applied, and whether it held.
 
-![An issue detail page showing a resolved channel-plan issue with its evidence, the confounders that were ruled out, the lifecycle trail from detected through escalated, fix proposed, fix applied, resolved and verified, and the investigation providers.](docs/img/screenshots/issue-fix-light.png)
+---
 
-## Quick start
+## Install in Home Assistant
 
-Download the wheel from the [latest release](https://github.com/Bandit/UnifiOptimizer/releases/latest), then:
+**You need**
 
-```bash
-pip install ./unifioptimizer-*-py3-none-any.whl
+- **Home Assistant OS** (or a Supervised install). Apps need the Supervisor, so a
+  Home Assistant Container or Core install has no Apps menu.
+- A 64-bit host: **amd64** (Intel/AMD) or **aarch64** (Raspberry Pi 4/5, Home
+  Assistant Green and Yellow).
+- A **UniFi console** (UDM/UDR/UCG gateways, a CloudKey, or a self-hosted Network
+  application) that Home Assistant can reach on your LAN.
+- A **UniFi API key**, or an admin account on an older controller. Read-only
+  controller accounts do not expose the stats and events UnifiOptimizer needs.
 
-# see it working on a fictional, PII-free demo network (no controller needed)
-netadmin demo-seed --out data/netadmin-demo.db --now $(( $(date +%s) / 300 * 300 ))
-NETADMIN_DB_PATH=data/netadmin-demo.db netadmin daemon   # then open http://localhost:8765
+**Steps**
 
-# or point it at your own controller: put credentials in data/secrets.env (below)
-netadmin daemon
-```
+1. **Add the repository.** Click the button above. Or go to **Settings → Apps →
+   Install app**, open the **⋮** menu, choose **Repositories**, and add
+   `https://github.com/Bandit/UnifiOptimizer`.
+2. **Install UnifiOptimizer** from the list that appears.
+3. **Optional: set the options** on the **Configuration** tab. Setting
+   `gateway_ip` to your router's LAN address is worth doing, because it turns on
+   the DNS and round-trip probes. Every option is described in the app's
+   **Documentation** tab ([`addon/DOCS.md`](addon/DOCS.md)).
+4. **Start it**, then open `http://<home-assistant>:8765/`.
+5. **Connect your controller.** The first-run screen asks for your console's address
+   (or scans the network for it) and an API key. The key is written to the app's
+   own storage, never shown in the browser or sent anywhere else.
 
-The wheel bundles the compiled dashboard, so `pip install` alone gives you a
-working UI with no Node.js. Running from a source checkout instead? See
-[Install](#install), which needs one build step.
+To create the API key, sign in to your console and go to **Settings → Control
+Plane → Integrations → Create API Key**. Ubiquiti moves that screen between
+firmware versions; [`docs/CONTROLLER_SETUP.md`](docs/CONTROLLER_SETUP.md) covers
+each console and older controllers that need an admin account instead.
+
+Once connected it backfills whatever the controller still holds, then polls every
+60 seconds. Issues start appearing as soon as the detectors have enough history
+to judge.
+
+### Updating
+
+New versions are published as [GitHub releases](https://github.com/Bandit/UnifiOptimizer/releases).
+When one is out, Home Assistant offers the update under **Settings → Updates** and
+on the app's own page, just like any other app. The dashboard also shows a banner
+when a newer release exists. What changed is in [`CHANGELOG.md`](CHANGELOG.md).
+
+Everything the app stores lives in its own data folder: the history database,
+the controller credential and its settings. Updates keep it, and Home Assistant
+backups include it.
+
+### On your network
+
+The dashboard is published on port **8765** of your Home Assistant host, on every
+interface, because Home Assistant offers no loopback-only option for apps. Reading
+the dashboard and API needs no login, so anyone on your LAN can see your network
+inventory. Anything that changes your network is refused until you set
+`api_token`, and the Claude endpoint stays switched off until you set `mcp_token`.
+To stop publishing the port, clear it on the **Configuration** tab under
+**Network**.
+
+There is no sidebar panel (ingress) yet: the dashboard needs a frontend change
+before it can run under Home Assistant's proxy path. See
+[`docs/HOME_ASSISTANT_APP.md`](docs/HOME_ASSISTANT_APP.md).
 
 ---
 
@@ -86,47 +133,26 @@ Architecture and design decisions are documented in full at
 
 ## Use it from Claude
 
-`netadmin-mcp` is a read-only MCP server over the history store. It gives Claude memory
-of your network: when something started, whether it has happened before, what changed
-just before it broke. It reads the SQLite file directly, so it answers even when the
-daemon is stopped.
+The app serves a read-only MCP server at `/mcp`. It gives Claude memory of your
+network: when something started, whether it has happened before, what changed just
+before it broke.
+
+Set `mcp_token` on the app's **Configuration** tab to a long random string, restart
+the app, then add it to Claude Code:
 
 ```bash
-pip install "unifioptimizer[mcp]"
-claude mcp add unifioptimizer -- netadmin-mcp --db /path/to/data/netadmin.db   # Claude Code
+claude mcp add --transport http unifioptimizer http://<home-assistant>:8765/mcp \
+  --header "Authorization: Bearer <mcp_token>"
 ```
 
-For Claude Desktop, add this to `claude_desktop_config.json`:
+Claude Desktop's custom connector, Claude Code's `.mcp.json`, the `npx mcp-remote`
+fallback, and a table of what each error code means are in
+[`docs/MCP_REMOTE.md`](docs/MCP_REMOTE.md).
 
-```json
-{
-  "mcpServers": {
-    "unifioptimizer": {
-      "command": "netadmin-mcp",
-      "args": ["--db", "/path/to/data/netadmin.db"]
-    }
-  }
-}
-```
-
-If Claude is on a different machine from the daemon, the same 11 tools are also
-served over HTTP. Mint a token on the daemon host, restart it, then point any
-client at the URL:
-
-```bash
-netadmin mcp-token --regenerate      # writes NETADMIN_MCP_TOKEN to data/secrets.env
-claude mcp add --transport http unifioptimizer http://<daemon-host>:8765/mcp \
-  --header "Authorization: Bearer <token>"
-```
-
-That token is separate from the API token and can only read history, so a Claude
+That token is separate from `api_token` and can only read history, so a Claude
 config copied to a laptop never carries the authority to change your network.
-Without it, `/mcp` returns 404. Keep it on a network you trust: there is no TLS
-here, so use a reverse proxy if the link is not already private.
-
-Claude Code's `.mcp.json`, Claude Desktop's custom connector, and the
-`npx mcp-remote` fallback are all covered, with a table of what each error
-code means, in [`docs/MCP_REMOTE.md`](docs/MCP_REMOTE.md).
+Without it, `/mcp` returns 404. There is no TLS on port 8765, so keep it on a
+network you trust.
 
 It never writes to the store and never talks to your controller. Every tool, its
 parameters and when to reach for it are in
@@ -135,28 +161,19 @@ parameters and when to reach for it are in
 
 ---
 
-## Get alerts in Discord, Slack, or ntfy
+## Home Assistant entities and push alerts
 
-Off by default. Declare a channel in `data/config.yaml`, then put its webhook URL in
-`data/secrets.env`, where credentials belong:
+Two optional outputs are built and tested, both off by default:
 
-```yaml
-netadmin:
-  alerts:
-    enabled: true
-    channels:
-      # type: discord | slack | ntfy | webhook
-      - { name: discord_ops, type: discord, min_severity: p2 }
-```
+- **MQTT discovery** publishes a health sensor, per-severity issue counts, and a
+  binary sensor per active P1/P2 issue that clears on resolve, so automations can
+  notify you about a new critical issue.
+- **Webhook alerts** send one message to Discord, Slack, ntfy or a generic webhook
+  when an issue is confirmed and one when it clears, not one per re-fire.
 
-```bash
-# data/secrets.env, keyed by the channel name in caps
-ALERT_URLS__DISCORD_OPS=https://discord.com/api/webhooks/...
-```
-
-You get one message when an issue is confirmed and one when it clears, not one per
-re-fire. A channel with no URL configured stays quiet instead of erroring. Per-channel
-delivery counts and the last error are in `GET /api/health`.
+Both are configured in `config.yaml` and `secrets.env` in the app's data folder,
+which the app does not expose as options yet. Until it does, they are easiest to
+use when running outside Home Assistant (see below).
 
 ---
 
@@ -169,11 +186,11 @@ event loop.
 - **Collects history into a local store.** Every 60 seconds it pulls device,
   client, and health stats over the controller's REST API, listens to the event
   WebSocket in real time, and runs its own DNS and ICMP probes for the timing the
-  controller does not report. Everything lands in one SQLite file (`data/netadmin.db`,
-  WAL mode). On a small home network that file sits around 20 MB after a day with
-  a few hundred thousand samples. Counters are stored as per-interval rates, gaps
-  are recorded rather than papered over with zeros, and old data rolls up hourly
-  then daily so year-over-year comparisons stay possible.
+  controller does not report. Everything lands in one SQLite file in the app's
+  data folder. On a small home network that file sits around 20 MB after a day
+  with a few hundred thousand samples. Counters are stored as per-interval rates,
+  gaps are recorded rather than papered over with zeros, and old data rolls up
+  hourly then daily so year-over-year comparisons stay possible.
 
 - **Detects problems, with the false-alarm checks written down.** Detectors are
   deterministic rules, not a black box: static thresholds plus rolling
@@ -218,11 +235,6 @@ event loop.
   no API key needed), pipe it through GitHub Copilot CLI, or wire an Anthropic
   key. The investigator explains and correlates; it never applies anything.
 
-- **Alerts through Home Assistant.** Optional and off by default. Over MQTT
-  discovery it publishes a health sensor, per-severity issue counts, and a
-  binary sensor per active P1/P2 that clears on resolve, so HA automations can
-  notify you on a new critical issue.
-
 ---
 
 ## How it works
@@ -248,9 +260,9 @@ walkthrough is in [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md); the short of i
 
 ## The interface
 
-The web UI ships with the daemon and renders in light and dark. Every screenshot
-here is from the built-in `netadmin demo-seed` network: fictional devices,
-fabricated MACs, documentation-range IPs, so nothing below is a real network.
+The dashboard renders in light and dark. Every screenshot here is from the built-in
+demo network: fictional devices, fabricated MACs, documentation-range IPs, so
+nothing below is a real network.
 
 The issues view is the triage surface: every open finding with its severity, the
 detector that raised it, the affected device, and how long it has been going.
@@ -271,230 +283,41 @@ There is no sample or projected data.
 ![The exported assessment's executive summary: an overall health score, findings counted by severity, and the highest-impact findings in plain language with the client-hours each one cost.](docs/img/screenshots/report-exec-light.png)
 
 First run points UnifiOptimizer at your console. Type the address, or let it scan
-the network for you, and the API key is written to the daemon, never shown in the
-browser or sent anywhere else.
+the network for you, and the API key is written to the app's storage, never shown
+in the browser or sent anywhere else.
 
 ![The UnifiOptimizer first-run screen in dark mode: a "Connect your network" heading, a controller-address field with a "Scan my network" option, a "Detect" button, and a note that the API key is written only to the daemon.](docs/img/screenshots/setup-dark.png)
 
 ---
 
-## Two ways to run it
-
-Both modes share every layer. The on-demand mode is literally the daemon's
-startup path without the scheduler.
-
-### Daemon (always-on)
-
-The permanent home. It backfills whatever the controller still retains, then
-polls, detects, tracks, and scores continuously.
-
-```bash
-netadmin daemon                 # binds 127.0.0.1:8765 by default
-netadmin status                 # hit a running daemon's /api/health
-netadmin status --json          # ...and print the raw health payload
-netadmin doctor --offline       # store-only health check; no controller contact
-```
-
-Healthy status shows `status: ok`, collector jobs green with resetting poll
-ages, `websocket.state: running`, and `backfill: done`.
-
-`doctor --offline` needs no running daemon and never touches the controller: it
-inspects the local database (present and migratable, schema version), whether
-credentials are configured, the age of the last successful poll per collector, and
-any detected collection gaps, and exits non-zero when something is degraded — so it
-works in a cron check or a container healthcheck. Add `--json` for a machine-readable
-report on stdout.
-
-### Tech visit (on demand)
-
-One pass over the history the controller still holds, then exit. This is the
-"walk in, look around, leave a report" mode for a network you are not running
-the daemon against.
-
-```bash
-netadmin visit --lookback-days 3   # backfill + detect + report over a 3-day window
-```
-
-The daemon is the recommended mode. A visit can only analyze what the controller
-still retains (roughly a day of five-minute stats), which is exactly the gap the
-daemon exists to close.
-
----
-
-## Install
-
-**Requirements**
-
-- **Python 3.11+**
-- A **UniFi controller** (CloudKey Gen2/Gen2+, UDM/UDM-Pro, or self-hosted
-  Network application) reachable on your LAN
-- An **admin** account on the controller, or an **API key** (UniFi OS consoles
-  on Network 9.x). Read-only controller accounts do not expose the stats and
-  events UnifiOptimizer needs.
-- **Node.js 18+** only to build the web UI from a source checkout; the published
-  wheel on each release ships it prebuilt, so installing that needs no Node.js
-
-**Get a credential.** On a modern UniFi OS console, create a revocable API key
-(Settings -> Control Plane -> Integrations); on an older or self-hosted
-controller, use a dedicated local admin account instead. Ubiquiti moves that
-screen between firmware versions, so rather than guess, run
-
-```bash
-netadmin detect --host YOUR-CONTROLLER
-```
-
-and it reads your console and prints the exact path to click for your device.
-The full per-console walkthrough, the version requirements, and what to put in
-`data/secrets.env` are in [`docs/CONTROLLER_SETUP.md`](docs/CONTROLLER_SETUP.md).
-
-**Install the package**
-
-Download the wheel from the [latest release](https://github.com/Bandit/UnifiOptimizer/releases/latest) and install
-it. It ships the compiled dashboard inside, so you need no Node.js:
-
-```bash
-pip install ./unifioptimizer-*-py3-none-any.whl
-```
-
-From a source checkout, build the dashboard once so the daemon can serve it:
-
-```bash
-git clone https://github.com/Bandit/UnifiOptimizer.git
-cd UnifiOptimizer
-pip install -e .                 # console script + runtime deps
-python tools/build_web.py        # compile + bundle the dashboard (needs Node 18+)
-```
-
-`./install.sh` runs both steps (and creates a venv) in one command. Skipping the
-build leaves the API and daemon fully working; only the web dashboard waits until
-you build it. Either way you get the runtime deps: httpx, pydantic, APScheduler,
-websockets, FastAPI/uvicorn, dnspython, aiomqtt.
-
-**Docker**
-
-Needs no Python on the host. From a clone:
-
-```bash
-docker compose up -d
-```
-
-Then open <http://127.0.0.1:8765/> and finish the first-run setup. Without
-Compose, build once and run:
-
-```bash
-docker build -f Dockerfile.netadmin -t unifioptimizer:local .
-
-docker run -d --name unifioptimizer --restart unless-stopped \
-  -p 127.0.0.1:8765:8765 \
-  -v netadmin-data:/app/data \
-  -e NETADMIN_DATA_DIR=/app/data \
-  unifioptimizer:local
-```
-
-Both forms publish to loopback only, because reads on the API are
-unauthenticated and the LAN is not a safe default. Both keep `secrets.env`,
-`config.yaml`, and the SQLite database on a volume that survives rebuilds. No
-image is on a registry yet, so both build locally, which takes about ten seconds
-on a warm cache. Details, including the bind-mount variant and how to enable fix
-apply over HTTP, are in [`docs/CONTAINER.md`](docs/CONTAINER.md).
-
-**Home Assistant add-on**
-
-Add `https://github.com/Bandit/UnifiOptimizer` under Settings, Add-ons,
-Add-on store, three-dot menu, Repositories, then install UnifiOptimizer. The
-add-on ships with no port published, so set a host port for `8765/tcp` in its
-Configuration tab before starting it. It stores everything in the add-on's
-`/data` directory, which Home Assistant keeps across updates and includes in
-backups. There is no ingress yet; [`docs/CONTAINER.md`](docs/CONTAINER.md)
-explains why and what the frontend needs first.
-
----
-
-## Configuration
-
-Three files under `data/`, all read at runtime, none ever committed — the third
-optional. `data/` is resolved relative to the directory you run the daemon from
-(so a `pip install` picks up the files you create next to it, and the database
-persists across upgrades). To
-pin a fixed location — under systemd, or a shared data volume — set
-`NETADMIN_DATA_DIR=/path/to/data`.
-
-- **`data/secrets.env`** (chmod 600, gitignored) holds credentials:
-
-  ```ini
-  UNIFI_HOST=https://192.168.1.1
-  UNIFI_API_KEY=your-api-key            # preferred; or the pair below
-  # UNIFI_USERNAME=audit
-  # UNIFI_PASSWORD=...
-  UNIFI_SITE=default
-  ```
-
-- **`data/config.yaml`**, under a `netadmin:` block, holds structural config:
-  the SQLite path, the API bind (`server_host`/`server_port`, default
-  `127.0.0.1:8765`), pinned CORS origins, collector cadences, retention tiers,
-  probe targets, and the Home Assistant block. Every key is optional and falls
-  back to the defaults in `netadmin/config.py`. Two settings are worth checking
-  on first run:
-
-  ```yaml
-  netadmin:
-    probe:
-      gateway_ip: 192.168.1.1      # DNS/RTT probe target; auto-discovered if unset
-      anchor: 1.1.1.1              # public resolver, the "is it me or my ISP" comparison
-    wan_plan_down_mbps: null       # set your plan rate to enable WAN saturation
-    wan_plan_up_mbps: null         # and bufferbloat detection (null = those detectors abstain)
-  ```
-
-- **`data/wifi_device_capabilities.json`** (optional) overrides the device-capability
-  database — the pattern list that lets the detectors tell a 2.4-GHz-only IoT chip
-  from a coverage fault. A baseline ships inside the package, so the detectors work
-  without this file; create it only to add your own device patterns, and
-  `pip install --upgrade` will leave it untouched. See
-  [`docs/DEVICE_DATABASE.md`](docs/DEVICE_DATABASE.md).
-
-Environment variables override YAML: `DB_PATH`, `LOG_LEVEL`, `SITE_ID`,
-`SERVER_HOST`, `SERVER_PORT` map directly to the field names (no prefix).
-
----
-
 ## Safety model
 
-**Read-only by default.** The current build talks to the controller with GETs
-and a small set of documented read-query POSTs. There is no automatic mutation
-anywhere in the collector or the daemon.
+**Read-only by default.** UnifiOptimizer talks to the controller with GETs and a
+small set of documented read-query POSTs. There is no automatic mutation anywhere
+in the collector or the daemon.
 
 When the fix engine is enabled, it holds to hard rules:
 
-- **The daemon never applies on its own.** Every apply is a deliberate human
-  action, a CLI flag or a UI button. There is no scheduler job or callback that
-  applies a fix.
+- **It never applies on its own.** Every apply is a deliberate human action, a
+  button in the dashboard. There is no scheduler job or callback that applies a
+  fix.
 - **Dry-run is the default.** A dry-run renders the exact API payload without
-  sending it. Applying requires an explicit confirm flag.
+  sending it. Applying requires an explicit confirmation.
 - **Configuration changes are revertible.** An apply captures the full
   before-state, records the change to the store, and reverts in one click. (A PoE
   power-cycle is momentary and has no state to restore; it is marked as such.)
 - **Blast radius is capped.** No more than a configured number of devices change
   per apply, and mesh-uplink APs' min-RSSI is never touched except to remove a
   misapplied one.
+- **Nothing changes without `api_token`.** Until you set it on the app's
+  Configuration tab, every endpoint that could change your network is refused.
 
-From the CLI a fix is a dry-run by default and applies only with an explicit
-confirm:
+The plan appears under Proposed fix on the issue page: an Apply button behind a
+confirmation modal, and Revert on any change already applied. The confirm token
+binds each apply to the exact plan you reviewed, so a device that changed since
+you looked is refused rather than applied blind.
 
-```bash
-netadmin fix 42                    # render the exact payload; send nothing
-netadmin fix 42 --apply --confirm  # apply it, after capturing the before-state
-netadmin fix --revert 7            # restore change 7 from its saved before-state
-```
-
-In the web UI the same plan appears under Proposed fix on the issue page: an
-Apply button behind a confirmation modal, and Revert on any change already
-applied. The confirm token binds each apply to the exact plan you reviewed, so a
-device that changed since you looked is refused rather than applied blind.
-
-The daemon's HTTP API has no authentication yet, so it binds loopback only. Do
-not publish port 8765 to an untrusted network without your own authenticating
-proxy in front of it; reach a remote daemon over an SSH tunnel. Full policy in
-[`SECURITY.md`](SECURITY.md).
+Full policy in [`SECURITY.md`](SECURITY.md).
 
 ---
 
@@ -512,13 +335,14 @@ Honesty about limits is part of the design.
   leave `wan_plan_*_mbps` null and they abstain rather than guess. Starlink and
   other variable-rate or CGNAT links make "plan rate" fuzzy and the WAN latency
   baseline drift, so those detectors lean on trend over absolute thresholds and
-  will be less confident on such links than on a fixed-rate connection.
+  will be less confident on such links than on a fixed-rate connection. The plan
+  rate is not an app option yet.
 
 - **Controller version changes what is available.** On Network 9.x the `stat/event`
-  history endpoint was removed; events now come only from the live WebSocket,
-  which means no historical event backlog before the daemon first started
-  watching. Unofficial v2 endpoints are probed at startup and used only when
-  present. When evidence is thin, detectors return UNKNOWN instead of guessing.
+  history endpoint was removed; events now come only from the live WebSocket and
+  the v2 system log, which means no historical event backlog before the app first
+  started watching. Unofficial v2 endpoints are probed at startup and used only
+  when present. When evidence is thin, detectors return UNKNOWN instead of guessing.
 
 - **Thermal health is only as good as the sensor in the box.** Chassis
   temperature, fan level, and the controller's own overheating flag are read from
@@ -551,54 +375,55 @@ Honesty about limits is part of the design.
 
 ---
 
-## Deployment
+## Running outside Home Assistant
 
-The daemon image, `Dockerfile.netadmin`, is a single arch-neutral Python image
-that builds unchanged for both `linux/arm64` and `linux/amd64`. Every dependency
-ships prebuilt wheels for both, and nothing shells out to an arch-specific binary.
-There are two documented build paths, each producing the same image:
+The Home Assistant app is the supported way to run UnifiOptimizer. The same daemon
+also runs in Docker or straight from a source checkout, which is how it is
+developed and the easiest way to use the settings the app does not expose yet.
 
-- **amd64 / x86 NAS or server, with `docker buildx`.**
+- **Docker.** `docker compose up -d` from a clone, then open
+  <http://127.0.0.1:8765/>. [`docs/CONTAINER.md`](docs/CONTAINER.md) covers
+  Compose, plain `docker run`, multi-architecture builds and the tokens.
+- **Source checkout**, for development (Python 3.11+, Node.js 18+ to build the
+  dashboard):
 
   ```bash
-  ./deploy/build-multiarch.sh          # builds arm64 + amd64, inspects, verifies
+  git clone https://github.com/Bandit/UnifiOptimizer.git
+  cd UnifiOptimizer
+  pip install -e ".[test]"         # console scripts, runtime and test deps
+  python tools/build_web.py        # compile and bundle the dashboard
+  netadmin daemon                  # binds 127.0.0.1:8765
   ```
 
-  The script builds both platforms to a local OCI tarball, prints the manifest
-  list to prove both are present, and pushes nothing. Set `SMOKE=1` to also load
-  the host-native arch and run an import test. Publish to a registry only when you
-  have one and want to; the script prints the exact `--push` command.
+  `./install.sh` does the same in a fresh venv. To try it without a controller,
+  seed the fictional demo network and point the daemon at it:
 
-- **arm64 / Apple Silicon, with Apple `container`.** On macOS, Apple's `container`
-  CLI builds and runs the same image from a git-archive tarball with no secrets in
-  it. Bind the daemon to loopback, hand off the SQLite path, and keep it up with a
-  LaunchAgent; the API is unauthenticated, so never expose it on the LAN.
+  ```bash
+  netadmin demo-seed --out data/netadmin-demo.db --now $(( $(date +%s) / 300 * 300 ))
+  NETADMIN_DB_PATH=data/netadmin-demo.db netadmin daemon
+  ```
 
-Whichever way you build it, the container holds no secrets. Credentials and the
-SQLite store live on a mounted data volume, and `.dockerignore` keeps
-`secrets.env` and the database out of every image layer.
+Outside the app, settings live in three files under `data/` (or
+`NETADMIN_DATA_DIR`): `secrets.env` for the controller credential, MQTT broker and
+alert webhook URLs; `config.yaml` for structural settings such as collector
+cadences, retention, probe targets, the WAN plan rate, alert channels and the
+`ha:` MQTT block; and an optional `wifi_device_capabilities.json`
+([`docs/DEVICE_DATABASE.md`](docs/DEVICE_DATABASE.md)). Every key is optional and
+falls back to the defaults in `netadmin/config.py`.
 
-For the ordinary single-host case, `docker compose up -d` and the Home Assistant
-add-on in `addon/` wrap the same image with the right defaults already set. See
-[`docs/CONTAINER.md`](docs/CONTAINER.md).
-
----
-
-## Coming from the old tool
-
-The original `optimizer.py` analyze/optimize CLI has been removed. Its
-one-shot analysis is now the daemon's continuous job, its HTML report became the
-web UI and the on-demand tech visit, and its change-application became the
-approval-gated fix engine. There is nothing to migrate: point UnifiOptimizer at your
-controller and it starts building the history the old tool never kept.
+The `netadmin` command also has tools that are handy during development:
+`netadmin status` and `netadmin doctor --offline` check a daemon and its store,
+`netadmin detect --host <console>` prints where to create an API key on that
+console, `netadmin visit --lookback-days 3` runs one pass over what the controller
+still holds and exits, and `netadmin fix <id>` renders a fix plan (add
+`--apply --confirm` to apply it).
 
 ---
 
 ## Testing
 
 ```bash
-python -m pytest tests/netadmin -q       # the rebuild's suite
-pip install -e ".[test]"                  # pytest, pytest-asyncio, respx
+python -m pytest tests/netadmin -q
 ```
 
 The pure-logic layers (issue engine, baselines, SLE, detectors) have exhaustive
@@ -612,35 +437,32 @@ path is exercised against mocks and dry-run rendering only.
 
 ## Documentation
 
+- [`addon/DOCS.md`](addon/DOCS.md): the app's own page in Home Assistant, with
+  every option.
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each release.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the full design. Data model,
-  detector catalog, issue engine, SLE model, fix engine, the whole spine.
+- [`docs/CONTROLLER_SETUP.md`](docs/CONTROLLER_SETUP.md): creating the API key on
+  each kind of console.
+- [`docs/HOME_ASSISTANT_APP.md`](docs/HOME_ASSISTANT_APP.md): how the app is built
+  and released, why the port is published, and what ingress needs.
 - [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md): a plain-language, hand-drawn
   walkthrough of the whole thing.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the full design. Data model,
+  detector catalog, issue engine, SLE model, fix engine, the whole spine.
+- [`docs/MCP_REMOTE.md`](docs/MCP_REMOTE.md) and
+  [`docs/MCP_REFERENCE.md`](docs/MCP_REFERENCE.md): connecting Claude, and the
+  tools it gets.
+- [`docs/BACKUP.md`](docs/BACKUP.md): backing up and restoring the database.
+- [`docs/DEVICE_DATABASE.md`](docs/DEVICE_DATABASE.md): the device-capability
+  database that tells 2.4-GHz-only IoT chips from coverage faults.
+- [`docs/CONTAINER.md`](docs/CONTAINER.md): running in Docker instead.
 - [`docs/DESIGN_FOUNDATION.md`](docs/DESIGN_FOUNDATION.md): the web UI design
   contract.
-- [`docs/CONTROLLER_SETUP.md`](docs/CONTROLLER_SETUP.md): per-console API-key setup
-  (run `netadmin detect` and it tells you where to click for your device).
-- [`docs/CONTAINER.md`](docs/CONTAINER.md): Docker Compose, `docker run`, and the
-  Home Assistant add-on in `addon/`.
-- [`docs/BACKUP.md`](docs/BACKUP.md): backing up and restoring the database.
 - [`SECURITY.md`](SECURITY.md): credential handling and the safety model.
-- [`docs/DEVICE_DATABASE.md`](docs/DEVICE_DATABASE.md): the device-capability
-  database that tells 2.4-GHz-only IoT chips from coverage faults. Ships with the
-  package, so it works out of the box; drop your own
-  `data/wifi_device_capabilities.json` next to `secrets.env` to extend it and
-  upgrades will leave it alone.
 
 ---
 
 ## License
 
-This project is open source, MIT License, and available for personal and
-commercial use.
-
----
-
-## Acknowledgments
-
-Built for the UniFi community, to help people run their networks instead of just
-photographing them.
+MIT. Originally written by Gary Neitzke as
+[gneitzke/UnifiOptimizer](https://github.com/gneitzke/UnifiOptimizer); this fork
+reshapes it as a Home Assistant app.

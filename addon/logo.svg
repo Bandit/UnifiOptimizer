@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 500 200" width="500" height="200">
+  <!-- Source for logo.png, shown at the top of the app's Info page in Home
+       Assistant. Mid-blue text so it reads on both light and dark themes.
+       Re-render with: rsvg-convert -w 500 -h 200 logo.svg -o logo.png -->
+  <image x="10" y="30" width="140" height="140" xlink:href="icon.svg"/>
+  <text x="164" y="100" dominant-baseline="central" fill="#1a7be0"
+        font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold" font-size="37"
+        letter-spacing="-1">UnifiOptimizer</text>
+</svg>

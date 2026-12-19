@@ -27,7 +27,7 @@ interface Props {
 const INSTALL_METHOD_LABEL: Record<InstallMethod, string> = {
   pip: 'Installed via pip',
   container: 'Installed in a container',
-  addon: 'Installed as a Home Assistant add-on',
+  addon: 'Running as a Home Assistant app',
   source: 'Running from a source checkout',
 };
 

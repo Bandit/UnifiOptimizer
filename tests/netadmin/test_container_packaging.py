@@ -166,6 +166,21 @@ def test_addon_skeleton_is_complete():
         assert path.is_file(), f"missing add-on file: {path.relative_to(REPO_ROOT)}"
 
 
+def _png_size(path):
+    header = path.read_bytes()[:24]
+    assert header[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG"
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def test_addon_has_a_card_icon_and_a_logo():
+    """Without icon.png the app card shows a generic puzzle piece. The icon
+    must be square; the logo is the wide image on the Info tab."""
+    width, height = _png_size(ADDON_DIR / "icon.png")
+    assert width == height >= 128
+    width, height = _png_size(ADDON_DIR / "logo.png")
+    assert width > height
+
+
 def test_addon_repository_manifest_present():
     """Without repository.yaml at the root the GitHub URL is not an add-on repo."""
     repo = _load_yaml(REPOSITORY_YAML)

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Source for icon.png, the image Home Assistant shows on the app's card.
+       Re-render with: rsvg-convert -w 256 -h 256 icon.svg -o icon.png -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a7be0"/>
+      <stop offset="1" stop-color="#0052a8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round">
+    <path d="M102.5 114.5 A36 36 0 0 1 153.5 114.5"/>
+    <path d="M81.3 93.3 A66 66 0 0 1 174.7 93.3"/>
+    <path d="M60.1 72.1 A96 96 0 0 1 195.9 72.1"/>
+  </g>
+  <circle cx="128" cy="140" r="12" fill="#ffffff"/>
+  <path d="M36 200 H92 L106 180 L124 222 L142 172 L156 200 H220" fill="none"
+        stroke="#6ee7a8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

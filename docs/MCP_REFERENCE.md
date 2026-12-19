@@ -19,6 +19,12 @@ There are two ways to reach it, with the same 11 tools behind both.
 Use stdio when you want an answer after a crash. Use the HTTP mount when Claude
 is on a different machine from the daemon.
 
+**In the Home Assistant app, use the HTTP mount.** The database sits in the app's
+private data folder, out of reach of a stdio server on another machine. Set
+`mcp_token` on the app's Configuration tab, restart it, and point the client at
+`http://<home-assistant>:8765/mcp` as shown below. The token commands below are
+for running outside Home Assistant.
+
 ## Install: stdio
 
 ```bash
