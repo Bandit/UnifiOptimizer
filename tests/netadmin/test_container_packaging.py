@@ -186,8 +186,10 @@ def test_addon_has_a_card_icon_and_a_logo():
     assert width == height >= 128
     width, height = _png_size(ADDON_DIR / "logo.png")
     assert width > height
-    # Both are rendered from one source by a script, so they can be re-made.
+    # Both are rendered from sources in the repo by a script, so they can be
+    # re-made.
     assert (REPO_ROOT / "docs" / "img" / "logo-source.png").is_file()
+    assert (REPO_ROOT / "docs" / "img" / "logo-mono-full.svg").is_file()
     script = REPO_ROOT / "tools" / "render_app_images.sh"
     assert script.stat().st_mode & 0o111, "render_app_images.sh must be executable"
 
