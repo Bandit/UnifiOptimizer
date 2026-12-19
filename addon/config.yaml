@@ -8,19 +8,23 @@
 # docs/HOME_ASSISTANT_APP.md.
 #
 # `version` is kept in lockstep with pyproject.toml [project].version and with
-# NETADMIN_VERSION in Dockerfile, which builds the package from this fork at a
-# pinned commit and fails if that package's version differs. A test enforces
-# all three agree. Because the version only moves with a release, pick up a
-# change to an installed add-on with Rebuild, not Update.
+# NETADMIN_VERSION in Dockerfile; a test enforces all three agree. It is also
+# the tag of the prebuilt image below, so it must only move in a release: the
+# Supervisor offers the update as soon as main carries the new version, and the
+# Release workflow pushes that version's image when the release is tagged.
 name: UnifiOptimizer
 version: "0.9.4"
 slug: unifioptimizer
 description: Keeps the UniFi history your controller throws away and turns it into tracked, root-caused issues.
 url: https://github.com/Bandit/UnifiOptimizer
-# No `image:` key, on purpose: with it absent the Supervisor builds the add-on
-# locally from ./Dockerfile (no registry image is published). It must be
-# omitted, not set to null -- the Supervisor validates `image` as a non-empty
-# string and silently drops the whole add-on from the store if it is null.
+# Prebuilt per architecture by the Release workflow and pulled, tagged with
+# `version`; the Supervisor substitutes {arch}. With this key set the
+# Supervisor never builds ./Dockerfile itself, which on a Raspberry Pi-class
+# machine took a long time. The packages on ghcr.io must be public, or the pull
+# fails without credentials. Never set this to null: the Supervisor validates
+# `image` as a non-empty string and silently drops the whole app from the store
+# if it is null.
+image: ghcr.io/bandit/unifioptimizer-{arch}
 
 arch:
   - amd64

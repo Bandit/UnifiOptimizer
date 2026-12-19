@@ -16,24 +16,37 @@ still `repository.yaml`.
 | File | What it is |
 | --- | --- |
 | `repository.yaml` (repo root) | Makes the GitHub URL usable as an app repository. |
-| `addon/config.yaml` | The app manifest: name, version, architectures, the published port, and the options and their schema. |
+| `addon/config.yaml` | The app manifest: name, version, the prebuilt image, architectures, the published port, and the options and their schema. |
 | `addon/build.yaml` | The base image for each architecture. |
-| `addon/Dockerfile` | Builds the package from this repository at a pinned commit. |
+| `addon/Dockerfile` | Installs the release wheel into that base. Built in CI, not by Home Assistant. |
+| `.github/workflows/release.yml` | Builds the wheel and both images; on a tag, pushes the images to ghcr.io and publishes the GitHub release. |
 | `addon/run.sh` | Entrypoint: turns the options into environment variables and starts the daemon. |
-| `netadmin/addon_options.py` | Translates the structured options (alert channels, plan speeds, the MQTT switch) for `run.sh`. Part of the package, so it ships with the pinned commit. |
+| `netadmin/addon_options.py` | Translates the structured options (alert channels, plan speeds, the MQTT switch) for `run.sh`. Part of the package, so it ships in the wheel. |
 | `addon/DOCS.md` | The Documentation tab. |
+| `addon/CHANGELOG.md` | The changelog Home Assistant shows in the update dialog. |
 | `addon/icon.png`, `addon/logo.png` | The square image on the app's card and the wide one on its Info tab. Rendered from `icon.svg` and `logo.svg` beside them; the render command is in each SVG. |
 
 ## How it is built
 
-`addon/Dockerfile` builds the package from this repository at one pinned commit
-(`UNIFIOPTIMIZER_COMMIT`), because the Home Assistant builder only hands the
-build the `addon/` directory. It fetches that commit with git and fails unless
-HEAD is exactly it, builds the dashboard and the wheel in throwaway stages, and
-installs only the wheel plus its `[mcp]` extra, so neither Node nor git nor the
-source tree reaches the image. The wheel's version, `addon/config.yaml`'s
-`version`, and `pyproject.toml`'s `version` are held equal by
-`tests/netadmin/test_container_packaging.py`.
+Home Assistant does not build the app. `addon/config.yaml` names an `image`,
+`ghcr.io/bandit/unifioptimizer-{arch}`, so the Supervisor pulls the image for
+its architecture, tagged with `version`, the way it does for most published
+apps. Building on the Home Assistant machine used to take a long time on
+Raspberry Pi-class hardware; a pull takes a minute or two.
+
+The Release workflow makes those images. Its `build` job builds the dashboard
+and the wheel once, the same wheel the GitHub release ships. Its `image` job
+then builds `addon/Dockerfile` for amd64 and aarch64, each on a native runner,
+with `addon/` plus that wheel as the context. The Dockerfile installs only the
+wheel and its `[mcp]` extra, so neither Node nor git nor the source tree is in
+the image. Before pushing, the job runs the image to check it carries the
+expected version and the modules `run.sh` needs. The wheel's version,
+`addon/config.yaml`'s `version`, and `pyproject.toml`'s `version` are held equal
+by `tests/netadmin/test_container_packaging.py`, and the workflow refuses a tag
+that does not match them.
+
+On a pull request the workflow builds both images without pushing anything, so
+a change that breaks the image fails the PR instead of a release.
 
 `addon/build.yaml` maps each architecture to a Home Assistant Python base image.
 Those are Alpine, so every wheel has to be musllinux. All eleven runtime
@@ -71,8 +84,8 @@ tested, where shell is not. `config.yaml` declares `services: [mqtt:want]`, so
 the Supervisor lends the broker's details without requiring a broker to be
 installed.
 
-Because the module lives in the package, a `run.sh` that calls it needs a pinned
-commit that contains it: change the two together in one release.
+`run.sh` and the module ship in the same image, built from the same commit, so
+they always change together.
 
 ## Backups
 
@@ -83,25 +96,39 @@ moments. The cost is about a minute of polling, recorded as a gap.
 
 ## Releasing
 
-Home Assistant offers an update when `version` in `addon/config.yaml` changes, so
-a release is what users see. A commit cannot name itself, which is why the pin
-lands in a second commit:
+Home Assistant offers an update as soon as `version` in `addon/config.yaml`
+changes on `main`, so a release is what users see:
 
 1. On the release branch, bump the version everywhere it appears
    (`pyproject.toml`, `Dockerfile.netadmin`, `addon/Dockerfile`,
-   `addon/config.yaml`) and add the `CHANGELOG.md` section. The packaging tests
-   fail if any of them disagree.
+   `addon/config.yaml`). Add the version's section to `CHANGELOG.md`, and a
+   short, user-facing one to `addon/CHANGELOG.md` under a bare `## X.Y.Z`
+   heading. The packaging tests fail if any of these disagree or the app entry
+   is missing.
 2. Merge it once CI passes. That merge commit is the release commit.
-3. On `main`, set `UNIFIOPTIMIZER_COMMIT` in `addon/Dockerfile` to the release
-   commit's full SHA and push.
-4. Tag the release commit and push the tag:
+3. Tag it straight away and push the tag:
    `git tag -a vX.Y.Z <release-commit> -m X.Y.Z && git push origin vX.Y.Z`.
-   The Release workflow builds the GitHub release with that version's changelog
-   section as its notes, and the dashboard's update check reads it.
+   The Release workflow builds and pushes both images, checks they can be pulled
+   without credentials, then publishes the GitHub release with the wheel and the
+   version's `CHANGELOG.md` section as its notes.
 
-A change merged between releases reaches an installed app only through
-**Rebuild** on the app's page, because the version, and so the update prompt,
-has not moved.
+Between steps 2 and 3, and until the images are up, Home Assistant can already
+see the new version without its image, and an update tried in that window
+fails to pull. The Supervisor refreshes the store every three hours, so tag
+promptly and the window rarely matters. If the image job fails, fix it and
+re-run the job; until then the update keeps failing.
+
+The ghcr.io packages must be public. A package GitHub creates on the first push
+may start private, and the workflow's anonymous pull check then fails with
+instructions: make it public under the profile's **Packages** tab and re-run the
+job. That is needed once per architecture.
+
+Home Assistant shows `addon/CHANGELOG.md` in the update dialog. When it finds a
+`# <version>` heading for both the installed and the offered version, it shows
+only the entries in between, so keep the headings bare and the newest on top.
+
+A change merged between releases does not reach an installed app at all: the
+image is only rebuilt for a release.
 
 ## Why the port is published
 
@@ -131,11 +158,13 @@ default nobody revisited.
 
 ## Testing the image locally
 
-The Home Assistant builder normally supplies `BUILD_FROM`. To build it by hand,
-pass one from `addon/build.yaml`:
+Build the wheel, copy it into `addon/` (ignored by git), and pass a base from
+`addon/build.yaml`:
 
 ```bash
-docker build -t unifioptimizer-addon:test \
+python tools/build_web.py && python -m build --wheel
+cp dist/unifioptimizer-*.whl addon/
+docker build -t unifioptimizer-app:test \
   --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19 \
   addon/
 ```
@@ -144,7 +173,7 @@ Running it outside Home Assistant works, with bashio logging one error about not
 reaching the Supervisor API before falling back to defaults:
 
 ```bash
-mkdir -p /tmp/addon-data
-echo '{"log_level":"info"}' > /tmp/addon-data/options.json
-docker run --rm -v /tmp/addon-data:/data -p 127.0.0.1:8765:8765 unifioptimizer-addon:test
+mkdir -p /tmp/app-data
+echo '{"log_level":"info"}' > /tmp/app-data/options.json
+docker run --rm -v /tmp/app-data:/data -p 127.0.0.1:8765:8765 unifioptimizer-app:test
 ```

@@ -67,8 +67,10 @@ to judge.
 
 New versions are published as [GitHub releases](https://github.com/Bandit/UnifiOptimizer/releases).
 When one is out, Home Assistant offers the update under **Settings → Updates** and
-on the app's own page, just like any other app. The dashboard also shows a banner
-when a newer release exists. What changed is in [`CHANGELOG.md`](CHANGELOG.md).
+on the app's own page, just like any other app, and shows what changed since your
+version. Updates download a prebuilt image for amd64 or aarch64, so nothing is
+compiled on your Home Assistant machine. The dashboard also shows a banner when a
+newer release exists. The full history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 Everything the app stores lives in its own data folder: the history database,
 the controller credential and its settings. Updates keep it, and Home Assistant

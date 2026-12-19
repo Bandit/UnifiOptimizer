@@ -1,7 +1,8 @@
-# Per-architecture base images for the add-on build.
+# Per-architecture base images for the app image.
 #
-# The Home Assistant builder substitutes the entry matching the target arch into
-# the ARG BUILD_FROM in ./Dockerfile. These are the official Home Assistant
+# The Release workflow (.github/workflows/release.yml) passes the entry for each
+# architecture as BUILD_FROM to ./Dockerfile when it builds the prebuilt image;
+# the Supervisor itself no longer builds it. These are the official Home Assistant
 # Python bases: they ship s6-overlay as PID 1 (hence `init: false` in
 # config.yaml) and bashio, which run.sh uses to read /data/options.json.
 #
@@ -18,7 +19,5 @@ build_from:
   amd64: ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19
   aarch64: ghcr.io/home-assistant/aarch64-base-python:3.12-alpine3.19
 
-labels:
-  org.opencontainers.image.title: UnifiOptimizer
-  org.opencontainers.image.source: https://github.com/Bandit/UnifiOptimizer
-  org.opencontainers.image.licenses: MIT
+# The image labels (io.hass.*, org.opencontainers.image.*) are set by the
+# Release workflow, next to the version they carry.

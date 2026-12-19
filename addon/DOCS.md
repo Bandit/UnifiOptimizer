@@ -119,8 +119,10 @@ network or talk to your controller.
 ## Updates and backups
 
 When a new release is published, Home Assistant offers it under **Settings →
-Updates** and on this page. The dashboard also shows a banner when a newer
-release exists.
+Updates** and on this page, with what changed since your version. An update
+downloads a ready-made image for your machine, so it takes a minute or two;
+nothing is built on your Home Assistant hardware. The dashboard also shows a
+banner when a newer release exists.
 
 Everything the app stores lives in its private data folder: the history
 database, the controller credential, its settings and its logs. Updates keep it,

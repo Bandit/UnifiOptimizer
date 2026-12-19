@@ -162,7 +162,14 @@ def test_daemon_dockerfile_installs_the_mcp_extra():
 
 
 def test_addon_skeleton_is_complete():
-    for path in (ADDON_CONFIG, ADDON_BUILD, ADDON_DOCKERFILE, ADDON_RUN, ADDON_DIR / "DOCS.md"):
+    for path in (
+        ADDON_CONFIG,
+        ADDON_BUILD,
+        ADDON_DOCKERFILE,
+        ADDON_RUN,
+        ADDON_DIR / "DOCS.md",
+        ADDON_DIR / "CHANGELOG.md",
+    ):
         assert path.is_file(), f"missing add-on file: {path.relative_to(REPO_ROOT)}"
 
 
@@ -282,50 +289,99 @@ def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
     assert Settings(_env_file=None).probe.gateway_ip == "198.51.100.1"
 
 
-def test_addon_dockerfile_builds_the_fork_at_a_pinned_commit():
-    """The add-on builds the package from one exact commit of the fork (the
-    dashboard ships inside the package, so fork fixes need a source build), and
-    the build must refuse anything but that commit."""
+def test_addon_pulls_a_prebuilt_image_instead_of_building(addon):
+    """With `image` set the Supervisor pulls instead of building on the Home
+    Assistant machine. It must be a per-arch template on ghcr.io (the Release
+    workflow pushes one image per arch, tagged with the version), never null:
+    a null `image` drops the app from the store."""
+    image = addon["image"]
+    assert isinstance(image, str)
+    assert image.startswith("ghcr.io/") and image.endswith("-{arch}")
+    # Registry paths must be lowercase, or the pull fails.
+    assert image == image.lower()
+
+
+def test_addon_dockerfile_installs_the_release_wheel():
+    """The image installs the release wheel (dashboard already bundled), built
+    once by the workflow, instead of fetching and building the source."""
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text
-    assert "ARG UNIFIOPTIMIZER_REPO=https://github.com/Bandit/UnifiOptimizer.git" in text
-    assert re.search(r"^ARG UNIFIOPTIMIZER_COMMIT=[0-9a-f]{40}$", text, re.M)
-    assert '--depth 1 origin "${UNIFIOPTIMIZER_COMMIT}"' in text
-    assert 'test "$(git rev-parse HEAD)" = "${UNIFIOPTIMIZER_COMMIT}"' in text
-    # The dashboard is built and bundled where the package expects it, and the
-    # wheel is checked for it before it is installed.
-    assert "npm ci" in text and "cp -r dist ../netadmin/_webui" in text
+    assert len(re.findall(r"^FROM ", text, re.M)) == 1, "one stage: nothing is built in the image"
+    assert "COPY unifioptimizer-*.whl /tmp/wheels/" in text
+    # Exactly this version's wheel, checked for the dashboard, with [mcp] so
+    # /mcp works out of the box (docs/MCP_SERVER.md).
+    assert 'wheel="/tmp/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl"' in text
     assert '"netadmin/_webui/index.html" in names' in text
-    # The one wheel installed is the locally built one of exactly this version,
-    # with [mcp] so /mcp works out of the box (docs/MCP_SERVER.md).
-    assert 'wheel="/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl"' in text
-    assert '"/tmp/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl[mcp]"' in text
+    assert '"${wheel}[mcp]"' in text
     # On musl a missing wheel would otherwise start a source build in an image
     # with no toolchain. Fail the build instead.
     assert "--only-binary=:all:" in text
     assert "NETADMIN_DATA_DIR=/data" in text
+    for tool in ("npm", "git ", "apk add", "UNIFIOPTIMIZER_COMMIT"):
+        assert tool not in text.split("ARG BUILD_FROM", 1)[1], tool
 
 
-def test_addon_final_image_carries_no_build_tooling():
-    """Node, git and the source tree stay in the build stages."""
-    text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
-    final = text.rsplit("FROM ${BUILD_FROM}\n", 1)[1]
-    assert "npm" not in final and "git " not in final and "apk add" not in final
-    assert "COPY --from=wheel /wheels /tmp/wheels" in final
+def test_release_workflow_builds_and_publishes_the_app_image():
+    """The image the manifest names has to come from somewhere: the Release
+    workflow builds every declared arch, pushes only on a tag, and holds the
+    GitHub release back until the images are up."""
+    workflow = _load_yaml(REPO_ROOT / ".github" / "workflows" / "release.yml")
+    # PyYAML reads the bare `on:` key as True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert "pull_request" in triggers and triggers["push"]["tags"] == ["v*"]
+    jobs = workflow["jobs"]
+    image = jobs["image"]
+    assert image["needs"] == "build"
+    assert image["permissions"]["packages"] == "write"
+    archs = {entry["arch"] for entry in image["strategy"]["matrix"]["include"]}
+    addon = _load_yaml(ADDON_CONFIG)
+    assert archs == set(addon["arch"])
+    push = next(step for step in image["steps"] if step.get("name", "").startswith("Push"))
+    assert push["if"] == "startsWith(github.ref, 'refs/tags/')"
+    text = "\n".join(step.get("run", "") for step in image["steps"])
+    assert "addon/build.yaml" in text and "addon/config.yaml" in text
+    assert "io.hass.version" in text and "io.hass.arch" in text
+    assert set(jobs["publish"]["needs"]) == {"build", "image"}
+
+
+def test_addon_wheel_in_the_build_context_is_ignored():
+    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "addon/*.whl" in gitignore.splitlines()
+
+
+def test_addon_changelog_leads_with_this_version(addon):
+    """Home Assistant shows addon/CHANGELOG.md in the update dialog. It trims
+    the file to the entries between the installed and the new version only when
+    it finds `# <version>` for both, so headings must be bare versions, the
+    newest first, and the release being offered must have one."""
+    text = (ADDON_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert text.startswith("# Changelog\n")
+    headings = re.findall(r"^## (.+)$", text, re.M)
+    assert headings, "no version entries"
+    assert headings[0] == addon["version"], "the release being offered has no entry"
+    for heading in headings:
+        assert re.fullmatch(r"\d+\.\d+\.\d+", heading), f"not a bare version: {heading!r}"
+    as_tuples = [tuple(map(int, h.split("."))) for h in headings]
+    assert as_tuples == sorted(as_tuples, reverse=True), "newest first"
+    # Every app release is a project release too.
+    project = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    for heading in headings:
+        assert f"## [{heading}]" in project, heading
 
 
 def test_addon_build_covers_every_declared_arch(addon):
     build = _load_yaml(ADDON_BUILD)
     assert set(build["build_from"]) == set(addon["arch"]), (
-        "config.yaml `arch` and build.yaml `build_from` disagree; the Home "
-        "Assistant builder has no base image for the difference"
+        "config.yaml `arch` and build.yaml `build_from` disagree; the Release "
+        "workflow has no base image for the difference"
     )
     for base in build["build_from"].values():
         assert base.startswith("ghcr.io/home-assistant/")
 
 
 def test_addon_version_matches_the_package_version(addon):
-    """The add-on installs one exact wheel, so these three must not drift."""
+    """The app installs one exact wheel and its image is tagged with the
+    version, so these three must not drift."""
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package_version = next(
         line.split("=", 1)[1].strip().strip('"')

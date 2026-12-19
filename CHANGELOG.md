@@ -21,9 +21,18 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
     bufferbloat detectors.
 - The app has an icon on its Home Assistant card and a logo on its Info tab,
   instead of the generic puzzle piece.
+- An app changelog, `addon/CHANGELOG.md`, which Home Assistant shows in the
+  update dialog, trimmed to the releases since the installed version.
 
 ### Changed
 
+- The Home Assistant app installs and updates from a prebuilt image,
+  `ghcr.io/bandit/unifioptimizer-{arch}`, instead of building on the Home
+  Assistant machine, which took a long time on low-powered hardware. The
+  Release workflow builds the amd64 and aarch64 images from the release wheel
+  on native runners, pushes them on a version tag, and builds them without
+  pushing on every pull request. The pinned source commit and the second
+  release commit that set it are gone.
 - The documentation treats the Home Assistant app as the way to run
   UnifiOptimizer. The README opens with installing it, with a button that adds
   the repository to Home Assistant, and covers updating, network exposure and
