@@ -2,7 +2,7 @@
 
 This page is client setup: the exact commands and config files for pointing a
 Claude client at `/mcp` on a running daemon. For what the endpoint is and how
-it is gated, see [`MCP_SERVER.md`](MCP_SERVER.md) section 8. For the 11 tools
+it is gated, see [`MCP_SERVER.md`](MCP_SERVER.md) section 8. For the 12 tools
 themselves, see [`MCP_REFERENCE.md`](MCP_REFERENCE.md).
 
 Use this page when your Claude client is on a different machine from the

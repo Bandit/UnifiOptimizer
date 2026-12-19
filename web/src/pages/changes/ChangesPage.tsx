@@ -7,6 +7,7 @@ import { useListNavigation } from '../../layout/keyboard/useListNavigation';
 import { ChangeStatusPill } from '../shared/changeStatus';
 import { changeStatusUrgency, normalizeChangeStatus } from '../shared/changeStatusMeta';
 import { useNowSeconds } from '../shared/hooks';
+import { ChangeOutcomesSection } from './ChangeOutcomes';
 import { DiffView } from './DiffView';
 
 /**
@@ -352,6 +353,16 @@ export default function ChangesPage() {
         Changes
       </h2>
       <p className="t-secondary mb-5" style={{ color: 'var(--fg-muted)' }}>
+        Every change to the network and what happened after it, then the fixes
+        UnifiOptimizer applied itself.
+      </p>
+
+      <ChangeOutcomesSection />
+
+      <h3 className="t-section mb-1" style={{ color: 'var(--fg)' }}>
+        Applied by UnifiOptimizer
+      </h3>
+      <p className="t-secondary mb-3" style={{ color: 'var(--fg-muted)' }}>
         Every config change the fix engine applies, with the exact before/after.
         Failed and uncertain attempts sort to the top. Revert is reviewed and
         confirmed from the issue it belongs to.
@@ -454,7 +465,7 @@ export default function ChangesPage() {
           <EmptyState
             variant="no-data"
             title="No changes recorded"
-            description="Nothing has been applied to the network yet. Applied fixes will appear here with a full before/after and revert."
+            description="UnifiOptimizer hasn't applied anything to the network. Fixes it applies appear here with a full before/after and revert."
           />
         </Card>
       ) : groups.length === 0 ? (

@@ -1,4 +1,4 @@
-"""The eleven MCP tools, as plain ``(Repository, params, now) -> dict`` functions.
+"""The twelve MCP tools, as plain ``(Repository, params, now) -> dict`` functions.
 
 Transport-agnostic by design (``docs/MCP_SERVER.md`` section 1): nothing here
 imports the MCP SDK, so the whole tool surface is unit-testable against a temp
@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from netadmin.analytics.change_outcomes import change_outcomes as _change_outcomes
 from netadmin.analytics.offenders import CLIENT_ENTITY_TYPES, DEVICE_ENTITY_TYPES, rank_offenders
 from netadmin.domain.entities import entity_display_label
 from netadmin.domain.event_messages import render_stored_message
@@ -1611,6 +1612,52 @@ def client_experience(repo: Repository, params: Mapping[str, Any], now: int) -> 
     }
 
 
+# --------------------------------------------------------------------------- #
+# 12. netadmin_change_outcomes
+# --------------------------------------------------------------------------- #
+_OUTCOME_WORDS = {
+    "better": "better",
+    "worse": "worse",
+    "mixed": "mixed (some numbers better, some worse)",
+    "no_change": "no clear change",
+    "insufficient": "not enough data to tell",
+    "too_early": "too early to judge (under a day)",
+}
+
+
+def change_outcomes(repo: Repository, params: Mapping[str, Any], now: int) -> dict[str, Any]:
+    window = str(params.get("window") or "30d")
+    window_s = min(_window_seconds(window), 30 * 86_400)
+    limit = fmt.clamp_limit(params.get("limit"))
+    change = params.get("change") or None
+    result = _change_outcomes(repo, now, window_s=window_s, change_id=change)
+    reports = result["changes"]
+    if change and not reports:
+        raise ToolError(
+            f"No change {change} in the last {window}; call netadmin_change_outcomes "
+            "without `change` to list them."
+        )
+    if not reports:
+        summary = (
+            f"No settings changes recorded in the last {window}. Changes to radio power, "
+            "channel, width and minimum RSSI, Wi-Fi network settings and firmware are "
+            "recorded from the first poll after install."
+        )
+    else:
+        newest = reports[0]
+        word = _OUTCOME_WORDS.get(newest["verdict"]["status"], newest["verdict"]["status"])
+        summary = (
+            f"{len(reports)} settings change(s) in the last {window}; the newest "
+            f"({newest['id']}) is judged {word} after {round(newest['after']['hours'])} hours."
+        )
+    return {
+        "summary": summary,
+        "window": _window_block(now - window_s, now, now),
+        "coverage": result["coverage"],
+        "changes": fmt.listing(reports[:limit], limit, total=len(reports)),
+    }
+
+
 def _ap_label(repo: Repository, mac: Optional[str]) -> Optional[str]:
     """An AP MAC from ``state_changes.ap_mac`` rendered as its name when known."""
     if not mac:
@@ -1826,6 +1873,30 @@ _SPECS: tuple[ToolSpec, ...] = (
         ),
         input_schema=_schema(_windowed({"entity": _ENTITY_PROP})),
         handler=what_changed,
+    ),
+    ToolSpec(
+        name="netadmin_change_outcomes",
+        description=(
+            "History: did a change help? Every radio, Wi-Fi network or firmware change "
+            "recorded, with failed connections, disconnects, weak connections, roams and "
+            "radio satisfaction compared before and after (same hours a week earlier "
+            "where possible), per client signal moves, a verdict at one day, three days "
+            f"and a week, and what could muddy it. {_ROUTING}"
+        ),
+        input_schema=_schema(
+            {
+                "window": {
+                    "type": "string",
+                    "description": 'How far back to look for changes. Default "30d" (the maximum).',
+                },
+                "change": {
+                    "type": "string",
+                    "description": "One change's id (e.g. c1797588527) for just that report.",
+                },
+                "limit": _LIMIT_PROP,
+            }
+        ),
+        handler=change_outcomes,
     ),
     ToolSpec(
         name="netadmin_worst_offenders",

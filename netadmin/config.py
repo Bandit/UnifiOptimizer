@@ -70,7 +70,9 @@ class PollIntervals(BaseModel):
     report_5min_s: int = 21_600  # stat/report/5minutes.* (6 h)
     report_daily_s: int = 86_400  # stat/report/hourly.*, daily.*
     rogueap_s: int = 86_400  # stat/rogueap (within=24)
-    wlanconf_s: int = 86_400  # rest/wlanconf (our own SSIDs; GET, read-only)
+    # rest/wlanconf (our SSIDs and their settings; GET, read-only). Every 15 min
+    # so a settings change is dated closely enough to measure what followed.
+    wlanconf_s: int = 900
 
 
 class Retention(BaseModel):

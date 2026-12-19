@@ -51,3 +51,29 @@ async def test_wifi_history_on_an_empty_store(app) -> None:
         body = (await c.get("/api/analytics/wifi-history")).json()
     assert body["clients"] == [] and body["events"] == {"roams": 0, "disconnects": 0, "connects": 0}
     assert body["first_event_ts"] is None
+
+
+async def test_change_outcomes_lists_recorded_settings_changes(app, seeded_store) -> None:
+    now = int(time.time())
+    ap = seeded_store.upsert_entity(
+        Entity(entity_type=EntityType.AP, native_id="02:aa:bb:cc:00:09", name="Hallway AP"), ts=now
+    )
+    radio = seeded_store.upsert_entity(
+        Entity(
+            entity_type=EntityType.RADIO,
+            native_id="02:aa:bb:cc:00:09:na",
+            name="wifi1",
+            parent_id=ap,
+        ),
+        ts=now,
+    )
+    seeded_store.record_state_change(radio, "tx_power_mode", "auto", ts=now - 3 * 86_400)
+    seeded_store.record_state_change(radio, "tx_power_mode", "custom", ts=now - 7200)
+    async with await _client(app) as c:
+        resp = await c.get("/api/analytics/change-outcomes")
+        bad = await c.get("/api/analytics/change-outcomes", params={"window_s": 60})
+    assert resp.status_code == 200 and bad.status_code == 422
+    (change,) = resp.json()["changes"]
+    assert change["summary"] == "Hallway AP 5 GHz: power Auto → Custom"
+    assert change["verdict"]["status"] == "too_early"
+    assert change["changes"][0]["entity"]["entity_id"] == radio

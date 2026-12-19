@@ -733,3 +733,21 @@ def test_overview_lists_suppressed_issues_and_discloses_the_count(tmp_db_path) -
         assert "1 suppressed by the operator" in result["summary"]
     finally:
         repo.close()
+
+
+# --------------------------------------------------------------------------- #
+# 12. netadmin_change_outcomes
+# --------------------------------------------------------------------------- #
+def test_change_outcomes_reports_the_demo_sites_changes(demo_repo: Repository) -> None:
+    result = _call(demo_repo, "netadmin_change_outcomes")
+    items = result["changes"]["items"]
+    assert items and result["summary"].startswith(f"{result['changes']['total']} settings change")
+    assert [c["start_ts"] for c in items] == sorted((c["start_ts"] for c in items), reverse=True)
+    one = _call(demo_repo, "netadmin_change_outcomes", change=items[0]["id"])
+    assert [c["id"] for c in one["changes"]["items"]] == [items[0]["id"]]
+
+
+def test_change_outcomes_unknown_change_says_what_to_do(demo_repo: Repository) -> None:
+    result = _call(demo_repo, "netadmin_change_outcomes", change="c1")
+    assert result["error"] == "invalid_request"
+    assert "without `change`" in result["summary"]

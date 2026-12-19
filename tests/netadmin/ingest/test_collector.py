@@ -381,6 +381,37 @@ async def test_wlanconf_upserts_our_ssids(repo):
     assert len(repo.list_entities(EntityType.WLAN)) == 2
 
 
+async def test_wlanconf_records_network_settings_as_dated_changes(repo):
+    wlan = Wlan.model_validate(
+        {
+            "_id": "w1",
+            "name": "HomeNet",
+            "security": "wpapsk",
+            "fast_roaming_enabled": True,
+            "minrate_ng_data_rate_kbps": 5500,
+            "x_passphrase": "never-recorded",
+            "some_unlisted_field": True,
+        }
+    )
+    ep = FakeEndpoints(wlans=[wlan])
+    col = Collector(ep, repo, clock=_clock())
+    assert await col.wlanconf() is True
+    (row,) = repo.list_entities(EntityType.WLAN)
+    states = repo.current_states(row["entity_id"])
+    assert states == {
+        "security": "wpapsk",
+        "fast_roaming_enabled": "True",
+        "minrate_ng_data_rate_kbps": "5500",
+    }
+
+    ep.wlans = [wlan.model_copy(update={"fast_roaming_enabled": False})]
+    assert await col.wlanconf() is True
+    (change,) = [
+        r for r in repo.state_history(row["entity_id"], "fast_roaming_enabled") if r["old_value"]
+    ]
+    assert (change["old_value"], change["new_value"]) == ("True", "False")
+
+
 async def test_wlanconf_absent_route_leaves_inventory_untouched(repo):
     """A console that serves no WLAN config is data, not a failure."""
     col = Collector(FakeEndpoints(wlans=[]), repo, clock=_clock())

@@ -6,7 +6,7 @@ importable (and testable) without it, and a user who runs ``netadmin-mcp``
 without the extra deserves the one-line ``pip install "unifioptimizer[mcp]"``
 instruction rather than a traceback.
 
-:func:`build_server` is the single place the 11 tools get registered on an MCP
+:func:`build_server` is the single place the 12 tools get registered on an MCP
 server object. The daemon's remote streamable-HTTP mount
 (:mod:`netadmin.server.mcp_mount`) calls it too, so the two transports cannot
 drift apart in what they expose.
@@ -94,7 +94,7 @@ def open_store(db_path: Path) -> Repository:
 
 
 def build_server(repo: Repository) -> Any:
-    """Build the low-level MCP ``Server`` with all 11 tools bound to ``repo``.
+    """Build the low-level MCP ``Server`` with all 12 tools bound to ``repo``.
 
     Transport-free on purpose. Two bindings need exactly these registrations --
     :func:`serve` over stdio, and the daemon's streamable-HTTP mount

@@ -37,7 +37,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Optional, Sequence, Union
+from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
 
 from netadmin.domain.entities import Entity
 from netadmin.domain.types import EntityType
@@ -611,6 +611,54 @@ class Repository:
             f"SELECT * FROM state_changes WHERE {where} ORDER BY ts DESC, id DESC LIMIT ?",
             params,
         ).fetchall()
+
+    def list_setting_changes(
+        self,
+        start_ts: int,
+        end_ts: int,
+        attrs_by_type: Mapping[str, Sequence[str]],
+    ) -> list[sqlite3.Row]:
+        """Tracked-setting changes in ``[start_ts, end_ts)``, oldest first, with their entity.
+
+        ``attrs_by_type`` names, per entity type, the attributes that are settings
+        (``netadmin.domain.settings``). First observations (``old_value`` NULL)
+        are included: the caller decides which belong to a real change. Rows carry
+        the entity's type, native id, name and parent so a change can be named.
+        """
+        clauses: list[str] = []
+        params: list[Any] = [int(start_ts), int(end_ts)]
+        for etype, attrs in attrs_by_type.items():
+            names = [a for a in attrs if a]
+            if not names:
+                continue
+            clauses.append(f"(e.entity_type=? AND sc.attr IN ({','.join('?' for _ in names)}))")
+            params.append(str(etype))
+            params.extend(names)
+        if not clauses:
+            return []
+        return self._conn.execute(
+            "SELECT sc.id, sc.entity_id, sc.attr, sc.old_value, sc.new_value, sc.ts,"
+            " e.entity_type, e.native_id, e.name, e.parent_id"
+            " FROM state_changes sc JOIN entities e ON e.entity_id = sc.entity_id"
+            f" WHERE sc.ts>=? AND sc.ts<? AND ({' OR '.join(clauses)})"
+            " ORDER BY sc.ts, sc.id",
+            params,
+        ).fetchall()
+
+    def min_event_ts(self, keys: Sequence[str]) -> Optional[int]:
+        """Timestamp of the oldest stored event with one of ``keys``, or None.
+
+        How far back a kind of event is on record: a window before it holds no
+        evidence either way, which is different from a window with none.
+        """
+        names = [k for k in keys if k]
+        if not names:
+            return None
+        row = self._conn.execute(
+            f"SELECT MIN(ts) AS m FROM events WHERE key IN ({','.join('?' for _ in names)})",
+            names,
+        ).fetchone()
+        return None if row is None or row["m"] is None else int(row["m"])
 
     # ------------------------------------------------------------------ #
     # Series interning

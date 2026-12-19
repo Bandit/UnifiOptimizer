@@ -54,6 +54,12 @@ export default defineConfig({
       testMatch: /wifi-history\.spec\.ts/,
     },
     {
+      // Changes -> what happened after each settings change.
+      // Self-contained: every /api/* call is mocked with page.route.
+      name: 'change-outcomes-tests',
+      testMatch: /change-outcomes\.spec\.ts/,
+    },
+    {
       name: 'auth-setup',
       testMatch: /auth\.setup\.ts/,
     },

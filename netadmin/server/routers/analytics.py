@@ -12,8 +12,9 @@ from typing import Any
 
 from fastapi import APIRouter, Query, Request
 
+from netadmin.analytics.change_outcomes import change_outcomes
 from netadmin.analytics.wifi_history import wifi_history
-from netadmin.server.serialize import get_store
+from netadmin.server.serialize import entity_ref_map, get_store
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -38,6 +39,29 @@ async def get_wifi_history(
     now = int(time.time())
     result = wifi_history(store, now - window_s, now, settings=settings)
     result["window_s"] = window_s
+    return result
+
+
+@router.get("/change-outcomes")
+async def get_change_outcomes(
+    request: Request,
+    window_s: int = Query(default=_MAX_WINDOW_S, ge=3600, le=_MAX_WINDOW_S),
+) -> dict[str, Any]:
+    """Every recorded settings change in the window, with what happened after it.
+
+    Radio power, channel, width and minimum RSSI, Wi-Fi network settings and
+    firmware, grouped into changes made together; each with failed connections,
+    disconnects, weak connections, roams and radio satisfaction before and after,
+    for the changed radios and the whole network, and a verdict.
+    """
+    store = get_store(request)
+    result = change_outcomes(store, int(time.time()), window_s=window_s)
+    names = entity_ref_map(
+        store, [it["entity_id"] for c in result["changes"] for it in c["changes"]]
+    )
+    for c in result["changes"]:
+        for it in c["changes"]:
+            it["entity"] = names.get(it["entity_id"])
     return result
 
 
