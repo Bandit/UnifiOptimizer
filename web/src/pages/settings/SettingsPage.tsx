@@ -421,7 +421,7 @@ export default function SettingsPage() {
           </Section>
 
           <Section title="Home Assistant">
-            <PhasePlaceholder note="MQTT discovery is configured in config.yaml under the ha: block, with the broker credentials in secrets.env. Not editable here, and not yet an option in the Home Assistant app." />
+            <PhasePlaceholder note="In the Home Assistant app, turn on mqtt_discovery on the app's Configuration tab; it uses Home Assistant's own MQTT broker. Elsewhere, it is configured in config.yaml under the ha: block, with the broker credentials in secrets.env. Not editable here." />
           </Section>
 
           <Section title="LLM provider">

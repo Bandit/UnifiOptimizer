@@ -20,6 +20,7 @@ still `repository.yaml`.
 | `addon/build.yaml` | The base image for each architecture. |
 | `addon/Dockerfile` | Builds the package from this repository at a pinned commit. |
 | `addon/run.sh` | Entrypoint: turns the options into environment variables and starts the daemon. |
+| `netadmin/addon_options.py` | Translates the structured options (alert channels, plan speeds, the MQTT switch) for `run.sh`. Part of the package, so it ships with the pinned commit. |
 | `addon/DOCS.md` | The Documentation tab. |
 | `addon/icon.png`, `addon/logo.png` | The square image on the app's card and the wide one on its Info tab. Rendered from `icon.svg` and `logo.svg` beside them; the render command is in each SVG. |
 
@@ -48,6 +49,37 @@ option, or a Supervisor API that is briefly unreachable, falls back to the
 default instead of killing the app at startup. It also sets
 `NETADMIN_INSTALL_METHOD=addon`, so the dashboard's update banner points at
 Home Assistant instead of a host command.
+
+The options never touch a file. Every one becomes an environment variable that
+`netadmin.config.Settings` already reads, which outranks `/data/secrets.env` and
+`/data/config.yaml`:
+
+| Option | Variable |
+| --- | --- |
+| `log_level` | `LOG_LEVEL` |
+| `api_token`, `mcp_token` | `NETADMIN_API_TOKEN`, `NETADMIN_MCP_TOKEN` |
+| `controller_host`, `controller_api_key` | `UNIFI_HOST`, `UNIFI_API_KEY` |
+| `gateway_ip` | `PROBE__GATEWAY_IP` |
+| `wan_plan_down_mbps`, `wan_plan_up_mbps` | `WAN_PLAN_DOWN_MBPS`, `WAN_PLAN_UP_MBPS` |
+| `mqtt_discovery` | `HA__ENABLED`, plus `HA_MQTT_HOST`/`_PORT`/`_USERNAME`/`_PASSWORD` from the Supervisor's MQTT service |
+| `alerts` | `ALERTS__ENABLED`, `ALERTS__CHANNELS` (JSON, no URLs) and one `ALERT_URLS__<NAME>` (and `ALERT_TOKENS__<NAME>`) per channel |
+
+The first five are read in `run.sh` through bashio. The structured ones are
+translated by `python3 -m netadmin.addon_options /data/options.json`, which
+prints shell-quoted `export` lines that `run.sh` evaluates; that module is unit
+tested, where shell is not. `config.yaml` declares `services: [mqtt:want]`, so
+the Supervisor lends the broker's details without requiring a broker to be
+installed.
+
+Because the module lives in the package, a `run.sh` that calls it needs a pinned
+commit that contains it: change the two together in one release.
+
+## Backups
+
+`config.yaml` sets `backup: cold`, so Home Assistant stops the app while it takes
+a backup. The SQLite store is in WAL mode and written every few seconds, and a
+hot copy of `/data` could catch the database and its write-ahead log at different
+moments. The cost is about a minute of polling, recorded as a gap.
 
 ## Releasing
 

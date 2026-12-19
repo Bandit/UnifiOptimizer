@@ -46,7 +46,8 @@ what was ruled out, the fix that was applied, and whether it held.
 2. **Install UnifiOptimizer** from the list that appears.
 3. **Optional: set the options** on the **Configuration** tab. Setting
    `gateway_ip` to your router's LAN address is worth doing, because it turns on
-   the DNS and round-trip probes. Every option is described in the app's
+   the DNS and round-trip probes. This is also where entities, alerts and your
+   internet plan's speed are switched on. Every option is described in the app's
    **Documentation** tab ([`addon/DOCS.md`](addon/DOCS.md)).
 4. **Start it**, then open `http://<home-assistant>:8765/`.
 5. **Connect your controller.** The first-run screen asks for your console's address
@@ -71,7 +72,8 @@ when a newer release exists. What changed is in [`CHANGELOG.md`](CHANGELOG.md).
 
 Everything the app stores lives in its own data folder: the history database,
 the controller credential and its settings. Updates keep it, and Home Assistant
-backups include it.
+backups include it. The app stops for the minute a backup takes, so the database
+is copied in a consistent state.
 
 ### On your network
 
@@ -163,17 +165,17 @@ parameters and when to reach for it are in
 
 ## Home Assistant entities and push alerts
 
-Two optional outputs are built and tested, both off by default:
+Both are off by default and switched on from the app's **Configuration** tab.
 
-- **MQTT discovery** publishes a health sensor, per-severity issue counts, and a
-  binary sensor per active P1/P2 issue that clears on resolve, so automations can
-  notify you about a new critical issue.
-- **Webhook alerts** send one message to Discord, Slack, ntfy or a generic webhook
-  when an issue is confirmed and one when it clears, not one per re-fire.
-
-Both are configured in `config.yaml` and `secrets.env` in the app's data folder,
-which the app does not expose as options yet. Until it does, they are easiest to
-use when running outside Home Assistant (see below).
+- **Entities.** Turn on `mqtt_discovery` and the app publishes a health sensor,
+  per-severity issue counts, and a binary sensor per active P1/P2 issue that
+  clears on resolve, so automations can notify you about a new critical issue.
+  It uses the broker Home Assistant already has (the Mosquitto broker app), so
+  there is no host or password to enter.
+- **Webhook alerts.** Add a channel under `alerts` with a name, a type (Discord,
+  Slack, ntfy or a generic webhook) and its webhook URL. You get one message when
+  an issue is confirmed and one when it clears, not one per re-fire. Set
+  `min_severity` to `p1` for only the worst, or `p3` for everything.
 
 ---
 
@@ -335,8 +337,8 @@ Honesty about limits is part of the design.
   leave `wan_plan_*_mbps` null and they abstain rather than guess. Starlink and
   other variable-rate or CGNAT links make "plan rate" fuzzy and the WAN latency
   baseline drift, so those detectors lean on trend over absolute thresholds and
-  will be less confident on such links than on a fixed-rate connection. The plan
-  rate is not an app option yet.
+  will be less confident on such links than on a fixed-rate connection. Set
+  `wan_plan_down_mbps` and `wan_plan_up_mbps` on the app's Configuration tab.
 
 - **Controller version changes what is available.** On Network 9.x the `stat/event`
   history endpoint was removed; events now come only from the live WebSocket and
@@ -379,7 +381,8 @@ Honesty about limits is part of the design.
 
 The Home Assistant app is the supported way to run UnifiOptimizer. The same daemon
 also runs in Docker or straight from a source checkout, which is how it is
-developed and the easiest way to use the settings the app does not expose yet.
+developed and the way to reach settings the app has no option for, such as
+collector cadences, retention and detector thresholds.
 
 - **Docker.** `docker compose up -d` from a clone, then open
   <http://127.0.0.1:8765/>. [`docs/CONTAINER.md`](docs/CONTAINER.md) covers

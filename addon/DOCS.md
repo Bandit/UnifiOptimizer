@@ -32,10 +32,16 @@ appear once the detectors have enough history to judge.
 | `mcp_token` | empty | Turns on the read-only Claude endpoint at `/mcp`. Separate from `api_token`; without it `/mcp` answers 404. |
 | `controller_host` | empty | Controller URL, for example `https://192.168.1.1`. Skips the first-run screen. |
 | `controller_api_key` | empty | Controller API key, used with `controller_host`. |
+| `wan_plan_down_mbps` | unset | Your internet plan's download speed in Mbps. Turns on the WAN saturation and bufferbloat detectors, which abstain without it. |
+| `wan_plan_up_mbps` | unset | Your plan's upload speed in Mbps. |
+| `mqtt_discovery` | off | Publishes Home Assistant entities over MQTT (see below). |
+| `alerts` | none | Webhook channels for Discord, Slack, ntfy or anything else (see below). |
 
 Leaving the two controller options empty is the normal path: the first-run
 screen saves the credential for you. Set them only if you would rather keep the
-credential in the app's configuration. Restart the app after changing any option.
+credential in the app's configuration. The two plan speeds are listed under
+**Show unused optional configuration options**. Restart the app after changing
+any option.
 
 Use a long random string for each token, for example the output of
 `openssl rand -base64 32`.
@@ -54,6 +60,48 @@ under **Network** on the **Configuration** tab.
 There is no sidebar panel yet. The dashboard requests absolute `/api` and `/ws`
 paths, which miss under Home Assistant's ingress proxy path, so enabling ingress
 today would show a blank page.
+
+## Home Assistant entities
+
+Turn on `mqtt_discovery` and restart the app. A **UnifiOptimizer** device
+appears in the MQTT integration with:
+
+- a network health score sensor;
+- open issue counts by severity;
+- a binary sensor for each active P1 or P2 issue, which clears when the issue
+  resolves.
+
+Use them in automations, for example to notify your phone when a critical issue
+opens. The app uses the broker Home Assistant already knows about, so install
+the **Mosquitto broker** app and set up the MQTT integration first; there is no
+host or password to enter here. If no broker is found, the app logs a warning
+and carries on without entities.
+
+## Webhook alerts
+
+Each entry under `alerts` is one channel:
+
+| Field | What it is |
+| --- | --- |
+| `name` | Lowercase letters, digits and underscores, unique per channel, for example `discord_ops`. |
+| `type` | `discord`, `slack`, `ntfy` or `webhook` (a generic JSON POST). |
+| `url` | The webhook URL. Treat it like a password: anyone with it can post to your channel. |
+| `token` | Optional bearer token, for ntfy access tokens or an authenticated webhook. |
+| `min_severity` | `p1`, `p2` (default) or `p3`: the least severe issue that triggers a message. |
+
+In YAML mode it looks like this:
+
+```yaml
+alerts:
+  - name: discord_ops
+    type: discord
+    url: https://discord.com/api/webhooks/...
+    min_severity: p2
+```
+
+A channel sends one message when an issue is confirmed and one when it clears,
+not one per re-fire. Each channel's delivery count and last error are at
+`http://<home-assistant>:8765/api/health`.
 
 ## Connecting Claude
 
@@ -76,14 +124,9 @@ release exists.
 
 Everything the app stores lives in its private data folder: the history
 database, the controller credential, its settings and its logs. Updates keep it,
-and Home Assistant backups include it. Uninstalling the app deletes it.
-
-## Not yet available as options
-
-MQTT discovery (Home Assistant entities for health and open issues), webhook
-alerts (Discord, Slack, ntfy), and the WAN plan rate used by the saturation and
-bufferbloat detectors are configured in files in the app's data folder, which
-the app does not expose yet.
+and Home Assistant backups include it. The app stops while a backup is taken, for
+about a minute, so the database is copied in a consistent state; the dashboard
+shows that minute as a gap. Uninstalling the app deletes it.
 
 ## Safety
 

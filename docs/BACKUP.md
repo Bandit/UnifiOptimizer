@@ -10,8 +10,9 @@ credentials) and `data/config.yaml` (your settings), and those you already have.
 
 The database, credentials and settings all live in the app's private data
 folder, and Home Assistant backups include it: a full backup, or a partial one
-with UnifiOptimizer ticked under apps. Restoring that backup restores the app's
-history with it. The rest of this page is for running outside Home Assistant.
+with UnifiOptimizer ticked under apps. The app stops for the minute the backup
+takes, so the database is copied consistently. Restoring that backup restores
+the app's history with it. The rest of this page is for running outside Home Assistant.
 
 ## Back up while the daemon is running
 

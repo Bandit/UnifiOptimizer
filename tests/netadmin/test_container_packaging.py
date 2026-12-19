@@ -259,11 +259,11 @@ def test_addon_config_has_gateway_ip_option(addon):
     schema = addon["schema"]["gateway_ip"]
     assert schema.startswith("match(") and schema.endswith(")?")
     pattern = re.compile(schema[len("match(") : -len(")?")])
-    assert pattern.fullmatch("192.168.8.1")
+    assert pattern.fullmatch("198.51.100.1")
     # The shipped default is "", and Supervisor validates it against this
     # pattern too: rejecting it would make the add-on's own defaults invalid.
     assert pattern.fullmatch(addon["options"]["gateway_ip"])
-    for bad in ("router.local", "192.168.8", "192.168.8.1/24"):
+    for bad in ("router.local", "198.51.100", "198.51.100.1/24"):
         assert not pattern.fullmatch(bad), bad
 
 
@@ -278,8 +278,8 @@ def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
     add-on option silently does nothing."""
     from netadmin.config import Settings
 
-    monkeypatch.setenv("PROBE__GATEWAY_IP", "192.168.8.1")
-    assert Settings(_env_file=None).probe.gateway_ip == "192.168.8.1"
+    monkeypatch.setenv("PROBE__GATEWAY_IP", "198.51.100.1")
+    assert Settings(_env_file=None).probe.gateway_ip == "198.51.100.1"
 
 
 def test_addon_dockerfile_builds_the_fork_at_a_pinned_commit():
@@ -343,3 +343,54 @@ def test_addon_config_carries_no_secret_defaults(addon):
     for key in ("api_token", "controller_api_key"):
         assert addon["options"][key] == ""
         assert addon["schema"][key] == "password?"
+
+
+def test_addon_offers_the_structured_options(addon):
+    """MQTT discovery and alerts start off; the WAN plan rates start unset (in
+    the schema only), so the detectors that need them abstain by default."""
+    assert addon["options"]["mqtt_discovery"] is False
+    assert addon["options"]["alerts"] == []
+    assert "wan_plan_down_mbps" not in addon["options"]
+    assert "wan_plan_up_mbps" not in addon["options"]
+    schema = addon["schema"]
+    assert schema["mqtt_discovery"] == "bool"
+    assert schema["wan_plan_down_mbps"].endswith("?")
+    assert schema["wan_plan_up_mbps"].endswith("?")
+    (channel,) = schema["alerts"]
+    assert set(channel) == {"name", "type", "url", "token", "min_severity"}
+    # A webhook URL is a credential: masked in the UI like the tokens.
+    assert channel["url"] == "password"
+    assert channel["token"] == "password?"
+
+
+def test_addon_channel_name_pattern_matches_the_settings_model(addon):
+    """A name the app accepts but the settings reject would crash the daemon."""
+    from netadmin.config import _ALERT_NAME_PATTERN
+
+    schema = addon["schema"]["alerts"][0]["name"]
+    pattern = re.compile(schema[len("match(") : -len(")")])
+    settings_pattern = re.compile(_ALERT_NAME_PATTERN)
+    for name in ("discord_ops", "ntfy", "a" * 64, "Phone", "two words", "a" * 65, ""):
+        assert bool(pattern.fullmatch(name)) == bool(
+            settings_pattern.fullmatch(name) and len(name) <= 64
+        ), name
+
+
+def test_addon_asks_for_the_supervisor_mqtt_service(addon):
+    assert "mqtt:want" in addon["services"]
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert "bashio::services.available 'mqtt'" in run
+    for name in ("HA_MQTT_HOST", "HA_MQTT_PORT", "HA_MQTT_USERNAME", "HA_MQTT_PASSWORD"):
+        assert name in run
+
+
+def test_addon_backups_are_cold(addon):
+    """A hot copy of a live WAL-mode SQLite store can be inconsistent."""
+    assert addon["backup"] == "cold"
+
+
+def test_addon_run_translates_structured_options_through_the_package():
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert 'app_env="$(python3 -m netadmin.addon_options /data/options.json)"' in run
+    assert 'eval "${app_env}"' in run
+    assert run.index('eval "${app_env}"') < run.index("exec netadmin daemon")

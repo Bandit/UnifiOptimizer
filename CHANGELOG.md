@@ -6,8 +6,19 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.4] — 2026-12-19
+
 ### Added
 
+- Home Assistant app options for what used to need files in the app's private
+  storage:
+  - `mqtt_discovery` publishes the health score, issue counts and active P1/P2
+    issues as Home Assistant entities, using the broker Home Assistant already
+    has (the Mosquitto broker app), with nothing to type;
+  - `alerts` takes a list of Discord, Slack, ntfy or webhook channels, each with
+    its URL (masked like a password), an optional token and a minimum severity;
+  - `wan_plan_down_mbps` and `wan_plan_up_mbps` arm the WAN saturation and
+    bufferbloat detectors.
 - The app has an icon on its Home Assistant card and a logo on its Info tab,
   instead of the generic puzzle piece.
 
@@ -23,6 +34,9 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   The app's build and release notes move to `docs/HOME_ASSISTANT_APP.md`, and
   `docs/CONTAINER.md` covers Docker only. Wording follows Home Assistant's
   rename of add-ons to apps, including the dashboard's update instructions.
+- Home Assistant now stops the app while it takes a backup (`backup: cold`), so
+  the SQLite database and its write-ahead log are copied in a consistent state.
+  Polling pauses for about a minute, recorded as a gap.
 
 ## [0.9.3] — 2026-12-19
 
@@ -263,6 +277,7 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
+[0.9.4]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Bandit/UnifiOptimizer/compare/111b056...v0.9.3
 [0.9.2]: https://github.com/Bandit/UnifiOptimizer/compare/26b796c...111b056
 [0.9.1]: https://github.com/Bandit/UnifiOptimizer/compare/95905b2...26b796c
