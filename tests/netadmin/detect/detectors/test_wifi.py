@@ -9,7 +9,7 @@ seam they use in production.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Optional
+from typing import Any, Optional
 
 import pytest
 
@@ -1165,15 +1165,183 @@ def test_tx_power_escalates_p2_with_sticky_cluster(repo: Repository) -> None:
     assert loud[0].evidence["sticky_clients_on_ap"] == 3
 
 
-def test_tx_power_imbalance_subcase(repo: Repository) -> None:
+def wifi_event(
+    repo: Repository,
+    key: str,
+    client_id: int,
+    device_id: int,
+    *,
+    radio: str,
+    rssi: int,
+    ts: int = NOW - 3600,
+) -> None:
+    repo.record_event(
+        ts=ts,
+        key=key,
+        entity_id=client_id,
+        related_entity_id=device_id,
+        data={"radio": radio, "rssi": rssi},
+    )
+
+
+def weak_24_drops(repo: Repository, client_id: int, device_id: int, n: int = 3) -> None:
+    for i in range(n):
+        wifi_event(
+            repo,
+            "EVT_WU_Disconnected",
+            client_id,
+            device_id,
+            radio="ng",
+            rssi=-84,
+            ts=NOW - i * 600,
+        )
+
+
+def imbalanced_ap(repo: Repository, native_id: str = "ap-1", **kw: Any) -> int:
+    ap = mk_ap(repo, native_id, **kw)
+    mk_radio(repo, f"{native_id}:ng", ap, band="ng", meta_extra={"tx_power": 20})
+    mk_radio(repo, f"{native_id}:na", ap, band="na", meta_extra={"tx_power": 20})  # 2.4 not below 5
+    return ap
+
+
+def _imbalance(findings: Any) -> list:
+    return [f for f in findings if f.dims.get("subtype") == "band_imbalance"]
+
+
+def test_tx_power_imbalance_needs_evidence_not_just_power(repo: Repository) -> None:
+    # Equal power on both bands, but nothing shows the extra 2.4 reach hurting.
     seed_cov(repo)
-    ap1 = mk_ap(repo, "ap-1")
+    imbalanced_ap(repo)
     mk_ap(repo, "ap-2")
-    mk_radio(repo, "ap-1:ng", ap1, band="ng", meta_extra={"tx_power": 20})
-    mk_radio(repo, "ap-1:na", ap1, band="na", meta_extra={"tx_power": 20})  # 2.4 not below 5
+    assert _imbalance(TxPowerLoudDetector().evaluate(_ctx(repo))) == []
+
+
+def test_tx_power_imbalance_fires_when_dual_band_clients_drop_weak_on_24(
+    repo: Repository,
+) -> None:
+    seed_cov(repo)
+    ap1 = imbalanced_ap(repo)
+    mk_ap(repo, "ap-2")
+    phone = mk_client(repo, "02:00:00:00:00:01", parent_id=ap1, ap_mac="ap-1")
+    repo.upsert_entity(
+        Entity(entity_type=EntityType.CLIENT, native_id="02:00:00:00:00:01", name="Phone"), ts=NOW
+    )
+    wifi_event(repo, "EVT_WU_Connected", phone, ap1, radio="na", rssi=-60)  # dual-band
+    weak_24_drops(repo, phone, ap1)
+
+    found = _imbalance(TxPowerLoudDetector().evaluate(_ctx(repo)))
+    assert len(found) == 1
+    assert found[0].evidence["dual_band_weak_drops"] == {"Phone": 3}
+    assert "no_24_only_client_at_edge" in found[0].confounders_checked
+
+
+def test_tx_power_imbalance_counts_band_history_as_dual_band(repo: Repository) -> None:
+    seed_cov(repo)
+    ap1 = imbalanced_ap(repo)
+    mk_ap(repo, "ap-2")
+    phone = mk_client(repo, "02:00:00:00:00:01", parent_id=ap1, band_history=["na", "ng"])
+    weak_24_drops(repo, phone, ap1)
+    assert len(_imbalance(TxPowerLoudDetector().evaluate(_ctx(repo)))) == 1
+
+
+def test_tx_power_imbalance_holds_back_for_a_24_only_client_at_the_edge(
+    repo: Repository,
+) -> None:
+    # Lowering 2.4 would cut off a client that only has 2.4 and is already weak.
+    seed_cov(repo)
+    ap1 = imbalanced_ap(repo)
+    mk_ap(repo, "ap-2")
+    phone = mk_client(repo, "02:00:00:00:00:01", parent_id=ap1)
+    sensor = mk_client(repo, "02:00:00:00:00:02", parent_id=ap1)
+    wifi_event(repo, "EVT_WU_Connected", phone, ap1, radio="na", rssi=-60)
+    weak_24_drops(repo, phone, ap1)
+    weak_24_drops(repo, sensor, ap1)
+    assert _imbalance(TxPowerLoudDetector().evaluate(_ctx(repo))) == []
+
+
+def test_tx_power_imbalance_ignores_strong_or_rare_drops(repo: Repository) -> None:
+    seed_cov(repo)
+    ap1 = imbalanced_ap(repo)
+    mk_ap(repo, "ap-2")
+    phone = mk_client(repo, "02:00:00:00:00:01", parent_id=ap1)
+    wifi_event(repo, "EVT_WU_Connected", phone, ap1, radio="na", rssi=-60)
+    weak_24_drops(repo, phone, ap1, n=2)  # below the 3-drop floor
+    for i in range(5):  # strong drops are the client's own doing, not reach
+        wifi_event(repo, "EVT_WU_Disconnected", phone, ap1, radio="ng", rssi=-50, ts=NOW - i)
+    # A weak 2.4-only client on a *different* AP does not hold this one back,
+    # and weak drops older than the window do not count.
+    other = imbalanced_ap(repo, "ap-3")
+    sensor = mk_client(repo, "02:00:00:00:00:02", parent_id=other)
+    weak_24_drops(repo, sensor, other)
+    wifi_event(repo, "EVT_WU_Disconnected", phone, ap1, radio="ng", rssi=-85, ts=NOW - 8 * 86400)
+    assert _imbalance(TxPowerLoudDetector().evaluate(_ctx(repo))) == []
+
+
+def mk_gateway(repo: Repository, native_id: str, *, name: Optional[str] = None) -> int:
+    return repo.upsert_entity(
+        Entity(entity_type=EntityType.GATEWAY, native_id=native_id, name=name, meta={}),
+        ts=NOW,
+    )
+
+
+def test_tx_power_imbalance_on_gateway_radio_names_the_gateway(repo: Repository) -> None:
+    # A gateway with built-in Wi-Fi parents its own radios; the title must name
+    # it, as it does an AP, not leave a bare "wifi0".
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1", name="Router")
+    mk_ap(repo, "ap-1", name="Office")
+    r24 = repo.upsert_entity(
+        Entity(
+            entity_type=EntityType.RADIO,
+            native_id="gw-1:ng",
+            name="wifi0",
+            parent_id=gw,
+            meta={"band": "ng", "tx_power": 16},
+        ),
+        ts=NOW,
+    )
+    mk_radio(repo, "gw-1:na", gw, band="na", meta_extra={"tx_power": 16})
+    phone = mk_client(repo, "02:00:00:00:00:01", parent_id=gw, band_history=["na", "ng"])
+    weak_24_drops(repo, phone, gw)
 
     findings = TxPowerLoudDetector().evaluate(_ctx(repo))
-    assert any(f.dims.get("subtype") == "band_imbalance" for f in findings)
+    imbalance = [f for f in findings if f.dims.get("subtype") == "band_imbalance"]
+    assert len(imbalance) == 1
+    assert imbalance[0].entity.entity_id == r24
+    assert imbalance[0].title == "2.4/5 GHz power imbalance on Router / wifi0"
+
+
+def test_tx_power_counts_a_wifi_gateway_as_an_ap(repo: Repository) -> None:
+    # One AP plus a gateway that broadcasts Wi-Fi is a multi-AP site.
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1")
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "gw-1:na", gw, band="na")
+    mk_radio(repo, "ap-1:na", ap1, band="na", meta_extra={"tx_power_mode": "high"})
+
+    findings = TxPowerLoudDetector().evaluate(_ctx(repo))
+    assert [f.dims["subtype"] for f in findings] == ["loud_power"]
+    assert findings[0].evidence["ap_count"] == 2
+
+
+def test_tx_power_ignores_a_wired_only_gateway(repo: Repository) -> None:
+    seed_cov(repo)
+    mk_gateway(repo, "gw-1")  # no radios: not a Wi-Fi device
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "ap-1:na", ap1, band="na", meta_extra={"tx_power_mode": "high"})
+    assert TxPowerLoudDetector().evaluate(_ctx(repo)) == []
+
+
+def test_min_rssi_counts_a_wifi_gateway_as_a_roam_target(repo: Repository) -> None:
+    # Gateway Wi-Fi plus one AP: a lenient floor is not a single-AP misconfig.
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1")
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "gw-1:na", gw, band="na")
+    mk_radio(
+        repo, "ap-1:na", ap1, band="na", meta_extra={"min_rssi_enabled": True, "min_rssi": -80}
+    )
+    assert MinRssiMisconfigDetector().evaluate(_ctx(repo)) == []
 
 
 def test_tx_power_suppressed_single_ap(repo: Repository) -> None:

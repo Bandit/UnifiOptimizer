@@ -1182,6 +1182,9 @@ class Repository:
         #   * related (related_entity_id), client-scoped only:
         #       - roam key ("Roam" in key): related_mac = ap_from OR ap, resolved
         #         as an AP (never a switch);
+        #   * every "as an AP" here means an AP, else a gateway with that MAC
+        #     (EventNormalizer._resolve_ap): a gateway's built-in Wi-Fi names the
+        #     gateway as the event's ap. ``eap``/``eapf`` join through that rule.
         #       - otherwise: if ``ap`` present -> AP(ap); elif ``sw`` present ->
         #         SWITCH(sw). ``ap`` present but not yet in inventory does NOT fall
         #         through to ``sw`` -- so a row whose only in-inventory MAC is its
@@ -1219,6 +1222,15 @@ class Repository:
             return (
                 f"CASE WHEN json_type(ev.data,'{path}')='text' "
                 f"THEN NULLIF(json_extract(ev.data,'{path}'),'') END"
+            )
+
+        # The AP, else the gateway, with this MAC -- one row, AP first, so a
+        # stray duplicate never doubles a candidate (EventNormalizer._resolve_ap).
+        def _wifi_host(mac_sql: str) -> str:
+            return (
+                "(SELECT h.entity_id FROM entities h WHERE h.site_id=?"
+                f" AND h.entity_type IN ('ap','gateway') AND h.native_id = {mac_sql}"
+                " ORDER BY h.entity_type <> 'ap' LIMIT 1)"
             )
 
         user_or_client = f"COALESCE({_mac('$.user')}, {_mac('$.client')})"
@@ -1336,14 +1348,12 @@ class Repository:
             "  LEFT JOIN entities en ON en.entity_id = ev.entity_id"
             "  LEFT JOIN entities ecli ON ecli.site_id=? AND ecli.entity_type='client'"
             f"       AND ecli.native_id = {user_or_client}"
-            "  LEFT JOIN entities eap ON eap.site_id=? AND eap.entity_type='ap'"
-            f"       AND eap.native_id = {_mac('$.ap')}"
+            f"  LEFT JOIN entities eap ON eap.entity_id = {_wifi_host(_mac('$.ap'))}"
             "  LEFT JOIN entities esw ON esw.site_id=? AND esw.entity_type='switch'"
             f"       AND esw.native_id = {_mac('$.sw')}"
             "  LEFT JOIN entities egw ON egw.site_id=? AND egw.entity_type='gateway'"
             f"       AND egw.native_id = {_mac('$.gw')}"
-            "  LEFT JOIN entities eapf ON eapf.site_id=? AND eapf.entity_type='ap'"
-            f"       AND eapf.native_id = {ap_from_or_ap}"
+            f"  LEFT JOIN entities eapf ON eapf.entity_id = {_wifi_host(ap_from_or_ap)}"
             # The PORT a port-scoped switch event resolves to (finding #4).
             "  LEFT JOIN entities eport ON eport.site_id=? AND eport.entity_type='port'"
             f"       AND eport.native_id = {port_nid}"

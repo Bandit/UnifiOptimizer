@@ -2895,9 +2895,9 @@ async def test_catchup_stores_system_log_events_against_client_and_from_ap(
         rows = r.read_events(*FULL)
         roam = next(x for x in rows if x["entity_id"] == roamer)
         assert roam["key"] == "EVT_WU_Roam"
-        # The from-end is the console's radio, which inventory holds as a gateway:
-        # no AP entity to link, so the MACs stay in the event data for pingpong.
-        assert roam["related_entity_id"] is None
+        # The from-end is the console's own radio, which inventory holds as a
+        # gateway: a gateway with Wi-Fi is the AP the client roamed from.
+        assert roam["related_entity_id"] == console
         data = json.loads(roam["data"])
         assert data["ap_from"] == "02:00:5e:00:00:18" and data["ap_to"] == "02:00:5e:00:00:19"
         assert data["prev_rssi"] == -82 and data["rssi"] == -79

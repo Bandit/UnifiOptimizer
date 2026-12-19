@@ -210,6 +210,15 @@ class EventNormalizer:
         self._cache[key] = entity_id
         return entity_id
 
+    def _resolve_ap(self, mac: Optional[str]) -> Optional[int]:
+        """The device behind an event's ``ap``/``ap_from`` MAC: an AP, else a gateway.
+
+        A gateway with built-in Wi-Fi (UDR, UX, Express) serves clients itself,
+        so its MAC arrives as the event's ``ap``. An AP wins if both somehow
+        exist. ``Repository.unresolved_events`` mirrors this rule in SQL.
+        """
+        return self._resolve(EntityType.AP, mac) or self._resolve(EntityType.GATEWAY, mac)
+
     def _entities(
         self, event: Event, key: str
     ) -> tuple[Optional[int], Optional[int], Optional[str]]:
@@ -238,18 +247,18 @@ class EventNormalizer:
         if "Roam" in key and user_mac:
             entity_id = self._resolve(EntityType.CLIENT, user_mac)
             related_mac = ap_from or ap_mac
-            related_id = self._resolve(EntityType.AP, related_mac)
+            related_id = self._resolve_ap(related_mac)
             return entity_id, related_id, user_mac
         if user_mac:
             entity_id = self._resolve(EntityType.CLIENT, user_mac)
             related_id: Optional[int] = None
             if ap_mac:
-                related_id = self._resolve(EntityType.AP, ap_mac)
+                related_id = self._resolve_ap(ap_mac)
             elif sw_mac:
                 related_id = self._resolve(EntityType.SWITCH, sw_mac)
             return entity_id, related_id, user_mac
         if ap_mac:
-            return self._resolve(EntityType.AP, ap_mac), None, ap_mac
+            return self._resolve_ap(ap_mac), None, ap_mac
         if sw_mac:
             # A PORT-scoped switch event (e.g. EVT_SW_StpPortBlocking) is attributed
             # to the PORT entity, not the switch, so a port-scoped detector's

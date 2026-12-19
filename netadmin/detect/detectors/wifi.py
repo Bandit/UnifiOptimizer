@@ -284,9 +284,34 @@ def _radios_by_ap(radios: Iterable[Entity]) -> dict[int, list[Entity]]:
     return grouped
 
 
+_RADIO_HOSTS = (EntityType.AP, EntityType.GATEWAY)
+
+
 def _aps_by_id(ctx: Any) -> dict[int, Entity]:
-    """AP ``entity_id`` -> AP entity, for parent-qualifying a radio's title."""
-    return {ap.entity_id: ap for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
+    """``entity_id`` -> device for everything that can host a radio.
+
+    That is APs plus gateways: a gateway with built-in Wi-Fi (UDR, UX, Express)
+    parents its own radios, and leaving it out titled them a bare ``wifi0``.
+    Not a count of Wi-Fi APs, since a wired-only gateway is here too: count
+    with :func:`_wifi_device_count`.
+    """
+    return {
+        dev.entity_id: dev
+        for kind in _RADIO_HOSTS
+        for dev in ctx.entities(kind)
+        if dev.entity_id is not None
+    }
+
+
+def _wifi_device_count(ctx: Any) -> int:
+    """How many devices broadcast Wi-Fi: every AP, plus any gateway with a radio.
+
+    An AP counts before its radios are seen; a gateway counts only once it
+    parents a radio, so a wired-only gateway never makes a site look multi-AP.
+    """
+    aps = {ap.entity_id for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
+    hosts = {r.parent_id for r in ctx.entities(EntityType.RADIO) if r.parent_id is not None}
+    return len(aps | hosts)
 
 
 def _radio_label(radio: Entity, aps: dict[int, Entity]) -> str:
@@ -1023,8 +1048,8 @@ class MinRssiMisconfigDetector:
             return UNKNOWN
 
         strict_floor = float(ctx.threshold(self.key, "strict_floor_dbm", -70))
-        aps = {ap.entity_id: ap for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
-        ap_count = len(aps)
+        aps = _aps_by_id(ctx)
+        ap_count = _wifi_device_count(ctx)
 
         findings: list[Finding] = []
         for radio in ctx.entities(EntityType.RADIO):
@@ -1492,7 +1517,11 @@ class TxPowerLoudDetector:
     breed sticky clients; that is a P3 by itself, escalating to P2 when sticky
     clients concentrate on the loud AP. Separately, a 2.4 GHz radio not held
     ~6 dB below its 5 GHz sibling wastes range asymmetry (2.4 already travels
-    farther), which is flagged as a power-imbalance sub-case.
+    farther), which is flagged as a power-imbalance sub-case -- but only on
+    evidence that the extra reach hurts: dual-band clients dropping off that
+    2.4 GHz radio at weak signal, where 5 GHz had already faded. It holds back
+    when a 2.4-only client drops off it weak too, since less power would cut
+    that client off.
     """
 
     key = KEY_TX_POWER_LOUD
@@ -1510,7 +1539,7 @@ class TxPowerLoudDetector:
         radios = [r for r in ctx.entities(EntityType.RADIO) if r.entity_id is not None]
         by_ap = _radios_by_ap(radios)
         aps = _aps_by_id(ctx)
-        ap_count = len(aps)
+        ap_count = _wifi_device_count(ctx)
         if ap_count < 2:
             return []  # single-AP: loud power is not a cell-overlap problem
 
@@ -1543,7 +1572,7 @@ class TxPowerLoudDetector:
                     )
                 )
 
-        findings.extend(self._imbalance_findings(by_ap, imbalance_db, aps))
+        findings.extend(self._imbalance_findings(ctx, by_ap, imbalance_db, aps))
         return findings
 
     @staticmethod
@@ -1573,9 +1602,13 @@ class TxPowerLoudDetector:
         return counts
 
     def _imbalance_findings(
-        self, by_ap: dict[int, list[Entity]], imbalance_db: float, aps: dict[int, Entity]
+        self,
+        ctx: Any,
+        by_ap: dict[int, list[Entity]],
+        imbalance_db: float,
+        aps: dict[int, Entity],
     ) -> list[Finding]:
-        out: list[Finding] = []
+        candidates: list[tuple[Entity, int, int]] = []
         for radios in by_ap.values():
             r24 = next((r for r in radios if _band_of(r) == "2.4"), None)
             r5 = next((r for r in radios if _band_of(r) == "5"), None)
@@ -1585,25 +1618,98 @@ class TxPowerLoudDetector:
             p5 = _as_int(r5.meta.get("tx_power"))
             if p24 is None or p5 is None:
                 continue
-            # 2.4 should sit ~imbalance_db below 5 GHz; flag when it does not.
+            # 2.4 should sit ~imbalance_db below 5 GHz; a candidate when it does not.
             if p24 > p5 - imbalance_db:
-                label = _radio_label(r24, aps)
-                out.append(
-                    Finding(
-                        detector_key=self.key,
-                        entity=r24,
-                        severity=Severity.P3,
-                        title=f"2.4/5 GHz power imbalance on {label}",
-                        dims={"subtype": "band_imbalance", "band": "2.4"},
-                        evidence={
-                            "tx_power_24_dbm": p24,
-                            "tx_power_5_dbm": p5,
-                            "expected_gap_db": imbalance_db,
-                        },
-                        confounders_checked=["both_band_power_read"],
-                    )
+                candidates.append((r24, p24, p5))
+        if not candidates:
+            return []
+
+        drops = self._weak_24_drops(ctx)
+        min_events = int(ctx.threshold(self.key, "imbalance_weak_drops_min", 3))
+        out: list[Finding] = []
+        for r24, p24, p5 in candidates:
+            per_client = drops.get(r24.parent_id, {})
+            clinging = sorted(
+                name for name, (n, dual) in per_client.items() if dual and n >= min_events
+            )
+            fragile = sorted(
+                name for name, (n, dual) in per_client.items() if not dual and n >= min_events
+            )
+            # No harm shown, or turning 2.4 down would strand a 2.4-only client.
+            if not clinging or fragile:
+                continue
+            label = _radio_label(r24, aps)
+            out.append(
+                Finding(
+                    detector_key=self.key,
+                    entity=r24,
+                    severity=Severity.P3,
+                    title=f"2.4/5 GHz power imbalance on {label}",
+                    dims={"subtype": "band_imbalance", "band": "2.4"},
+                    evidence={
+                        "tx_power_24_dbm": p24,
+                        "tx_power_5_dbm": p5,
+                        "expected_gap_db": imbalance_db,
+                        "dual_band_weak_drops": {n: per_client[n][0] for n in clinging[:5]},
+                    },
+                    confounders_checked=[
+                        "both_band_power_read",
+                        "dual_band_clients_drop_weak_on_24",
+                        "no_24_only_client_at_edge",
+                    ],
                 )
+            )
         return out
+
+    def _weak_24_drops(self, ctx: Any) -> dict[int, dict[str, tuple[int, bool]]]:
+        """Per device: client -> (weak 2.4 GHz disconnects there, client is dual-band).
+
+        Read from the stored Wi-Fi events over ``imbalance_window_s``. A drop is
+        weak at or below ``imbalance_weak_rssi_dbm``. A client is dual-band when
+        any of its events in the window, or its band history, shows 5/6 GHz.
+        """
+        window_s = int(ctx.threshold(self.key, "imbalance_window_s", 7 * 86400))
+        weak = float(ctx.threshold(self.key, "imbalance_weak_rssi_dbm", -75))
+        since = int(ctx.now_ts) - window_s
+        keys = {"EVT_WU_Connected", "EVT_WU_Disconnected", "EVT_WU_Roam", "EVT_WU_RoamRadio"}
+        high_band: set[int] = set()
+        weak_drops: dict[int, dict[int, int]] = {}
+        for row in ctx.events(keys=keys, since_ts=since):
+            client_id = row["entity_id"]
+            if client_id is None:
+                continue
+            data = _event_data(row)
+            radio = str(data.get("radio") or "").lower()
+            if radio in _BAND_5 or radio in _BAND_6:
+                high_band.add(int(client_id))
+            if row["key"] != "EVT_WU_Disconnected" or radio not in _BAND_24:
+                continue
+            rssi = data.get("rssi")
+            device = row["related_entity_id"]
+            if device is None or not isinstance(rssi, (int, float)) or rssi > weak:
+                continue
+            per = weak_drops.setdefault(int(device), {})
+            per[int(client_id)] = per.get(int(client_id), 0) + 1
+        if not weak_drops:
+            return {}
+
+        clients = {c.entity_id: c for c in ctx.entities(EntityType.CLIENT)}
+        out: dict[int, dict[str, tuple[int, bool]]] = {}
+        for device, per in weak_drops.items():
+            for client_id, n in per.items():
+                client = clients.get(client_id)
+                name = (client.name or client.native_id) if client else str(client_id)
+                dual = client_id in high_band or self._seen_on_high_band(ctx, client_id)
+                out.setdefault(device, {})[name] = (n, dual)
+        return out
+
+    @staticmethod
+    def _seen_on_high_band(ctx: Any, client_id: int) -> bool:
+        for row in ctx.repo.state_history(client_id, "band", limit=50):
+            code = str(row["new_value"] or "").lower()
+            if code in _BAND_5 or code in _BAND_6:
+                return True
+        return False
 
 
 # ====================================================================== #
