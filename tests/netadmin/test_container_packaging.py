@@ -190,6 +190,12 @@ def test_addon_has_a_card_icon_and_a_logo():
     # re-made.
     assert (REPO_ROOT / "docs" / "img" / "logo-source.png").is_file()
     assert (REPO_ROOT / "docs" / "img" / "logo-mono-full.svg").is_file()
+    exported = REPO_ROOT / "docs" / "img" / "logo-mono-full@2x.png"
+    assert (
+        ADDON_DIR / "logo.png"
+    ).read_bytes() == exported.read_bytes(), (
+        "addon/logo.png is not the current 2x export; run tools/render_app_images.sh"
+    )
     script = REPO_ROOT / "tools" / "render_app_images.sh"
     assert script.stat().st_mode & 0o111, "render_app_images.sh must be executable"
 
