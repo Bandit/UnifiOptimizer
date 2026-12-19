@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.6
+
+- A redrawn logo, crisp at small sizes and on dark backgrounds. The dashboard's
+  sidebar shows the full logo, and the Info tab uses the new one.
+
 ## 0.9.5
 
 - The Changes page shows what happened after each change to your network:

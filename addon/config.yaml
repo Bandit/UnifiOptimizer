@@ -13,7 +13,7 @@
 # Supervisor offers the update as soon as main carries the new version, and the
 # Release workflow pushes that version's image when the release is tagged.
 name: UnifiOptimizer
-version: "0.9.5"
+version: "0.9.6"
 slug: unifioptimizer
 description: Keeps the UniFi history your controller throws away and turns it into tracked, root-caused issues.
 url: https://github.com/Bandit/UnifiOptimizer
