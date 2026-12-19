@@ -2907,3 +2907,47 @@ async def test_catchup_stores_system_log_events_against_client_and_from_ap(
         assert await catchup_events(r, FakeEndpoints(to_events(page["data"])), since_ts=0) == 0
     finally:
         r.close()
+
+
+@pytest.mark.asyncio
+async def test_catchup_stores_wifi_connectivity_failures_against_client_and_ap(
+    tmp_db_path: Path,
+) -> None:
+    from netadmin.ingest.unifi.wifi_connectivity import to_events
+
+    page = json.loads(
+        (
+            Path(__file__).parents[1] / "unifi" / "fixtures" / "wifi_connectivity_events.json"
+        ).read_text()
+    )
+    r = Repository.open(tmp_db_path)
+    try:
+        reader = r.upsert_entity(
+            Entity(entity_type=EntityType.CLIENT, native_id="02:aa:bb:cc:dd:11"), ts=1
+        )
+        phone = r.upsert_entity(
+            Entity(entity_type=EntityType.CLIENT, native_id="02:aa:bb:cc:dd:12"), ts=1
+        )
+        hall = r.upsert_entity(
+            Entity(entity_type=EntityType.AP, native_id="02:aa:bb:cc:00:01"), ts=1
+        )
+        r.upsert_entity(Entity(entity_type=EntityType.AP, native_id="02:aa:bb:cc:00:02"), ts=1)
+        console = r.upsert_entity(
+            Entity(entity_type=EntityType.GATEWAY, native_id="02:aa:bb:cc:00:03"), ts=1
+        )
+
+        inserted = await catchup_events(r, FakeEndpoints(to_events(page["data"])))
+        assert inserted == 5
+        rows = {str(x["native_id"])[-2:]: x for x in r.read_events(*FULL)}
+        assert rows["a1"]["key"] == "EVT_WU_ConnectFailed"
+        assert (rows["a1"]["entity_id"], rows["a1"]["related_entity_id"]) == (reader, hall)
+        # A failed roam links to the AP the client was leaving, like a roam.
+        assert rows["a4"]["key"] == "EVT_WU_RoamFailed"
+        assert (rows["a4"]["entity_id"], rows["a4"]["related_entity_id"]) == (phone, hall)
+        # A failure on the console's own radio links to the console.
+        assert rows["a6"]["related_entity_id"] == console
+
+        # Every catch-up overlaps the last window: re-reading adds nothing.
+        assert await catchup_events(r, FakeEndpoints(to_events(page["data"])), since_ts=0) == 0
+    finally:
+        r.close()

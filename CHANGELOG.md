@@ -6,6 +6,15 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Failed Wi-Fi connections and failed roams are recorded. They come from the
+  controller's Connectivity view (the v2 `wifi-connectivity/events` search,
+  read-only like the system log) and show in the timeline, the activity ticker and
+  each client's journey with the AP, band, signal and the step that failed, such
+  as an authentication failure. Before, a client that never connected left no
+  trace.
+
 ### Changed
 
 - The "2.4/5 GHz power imbalance" issue needs evidence, not just the two power

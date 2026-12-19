@@ -82,9 +82,11 @@ _POST_SEND_READ_EXC = (httpx.DecodingError, httpx.CloseError)
 # Network ``v2`` site endpoint that takes its query as a JSON POST body and has no
 # side effect on the controller -- it is a search, not a write. ``system-log/all``
 # is the event log that replaced the classic ``stat/event`` route, which Network
-# 9+ consoles removed (see ingest/unifi/endpoints.py). Anything not listed here is
-# refused before a socket opens, exactly like any other non-GET.
-READ_QUERY_ENDPOINTS: frozenset[str] = frozenset({"system-log/all"})
+# 9+ consoles removed (see ingest/unifi/endpoints.py). ``wifi-connectivity/events``
+# is the Connectivity view's search for failed connections and roams, which no
+# other route carries (see ingest/unifi/wifi_connectivity.py). Anything not listed
+# here is refused before a socket opens, exactly like any other non-GET.
+READ_QUERY_ENDPOINTS: frozenset[str] = frozenset({"system-log/all", "wifi-connectivity/events"})
 
 
 def envelope_error(payload: Any) -> Optional[str]:

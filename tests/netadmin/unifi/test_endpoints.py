@@ -283,11 +283,124 @@ def _syslog_entry(key: str, ts_ms: int, rssi: str = "-78", **params) -> dict:
     }
 
 
-async def _v2_only_endpoints(max_retries: int = 3) -> tuple[UnifiClient, Endpoints]:
+CONN_V2 = f"{HOST}/proxy/network/v2/api/site/{SITE}/wifi-connectivity/events"
+_NO_FAILURES = {"data": [], "has_next": False, "total_page_count": 0}
+
+
+async def _v2_only_endpoints(
+    max_retries: int = 3, *, connectivity: bool = True
+) -> tuple[UnifiClient, Endpoints]:
     _mock_login()
     respx.get(f"{API}/stat/event").mock(return_value=httpx.Response(404, json=_NOTFOUND))
     respx.get(f"{API}/list/event").mock(return_value=httpx.Response(400, json=_INVALID))
+    if connectivity:
+        respx.post(CONN_V2).mock(return_value=httpx.Response(200, json=_NO_FAILURES))
     return await _endpoints(max_retries)
+
+
+def _failed_connection(ts_ms: int, status: str = "AUTHENTICATION_FAILURE") -> dict:
+    return {
+        "id": f"fc-{ts_ms}",
+        "type": "FAILED_CONNECTION",
+        "time": ts_ms,
+        "status": status,
+        "failure_step": "AUTHENTICATION",
+        "client": {"mac": _LAPTOP, "name": "Laptop"},
+        "endpoint": {
+            "device_mac": _AP_HALL,
+            "device_name": "Hallway AP",
+            "band": "na",
+            "channel": 149,
+            "rssi": -57,
+            "wlan_name": "Home",
+        },
+    }
+
+
+def _syslog_page(*entries: dict) -> dict:
+    return {"data": list(entries), "total_page_count": 1}
+
+
+@respx.mock
+async def test_v2_event_read_adds_failed_connections_from_the_connectivity_search():
+    respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(
+            200, json=_syslog_page(_syslog_entry("CLIENT_ROAMED_2", 1_797_571_935_000))
+        )
+    )
+    conn = respx.post(CONN_V2).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [_failed_connection(1_797_672_208_000)],
+                "has_next": False,
+                "total_page_count": 1,
+            },
+        )
+    )
+    client, ep = await _v2_only_endpoints(connectivity=False)
+    events = await ep.stat_event(within_hours=24)
+    assert [e.key for e in events] == ["EVT_WU_Roam", "EVT_WU_ConnectFailed"]
+    failed = events[1]
+    assert failed.user == _LAPTOP and failed.ap == _AP_HALL and failed.channel == 149
+    assert failed.model_extra["status"] == "AUTHENTICATION_FAILURE"
+
+    body = json.loads(conn.calls.last.request.content)
+    assert body["eventTypes"] == ["FAILED_CONNECTION", "FAILED_ROAMING"]
+    # The session's first read backfills the retention (see the backfill test).
+    assert body["timestampTo"] - body["timestampFrom"] == 30 * 24 * 3600 * 1000
+    assert body["pageNumber"] == 0
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_connectivity_search_pages_until_has_next_is_false():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(200, json=_syslog_page()))
+    conn = respx.post(CONN_V2).mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={"data": [_failed_connection(1000)], "has_next": True, "total_page_count": 2},
+            ),
+            httpx.Response(
+                200,
+                json={"data": [_failed_connection(2000)], "has_next": False, "total_page_count": 2},
+            ),
+        ]
+    )
+    client, ep = await _v2_only_endpoints(connectivity=False)
+    assert [e.time for e in await ep.stat_event()] == [1000, 2000]
+    assert [json.loads(c.request.content)["pageNumber"] for c in conn.calls] == [0, 1]
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_connectivity_search_absent_latches_off_without_losing_the_log():
+    respx.post(SYSLOG_V2).mock(
+        return_value=httpx.Response(200, json=_syslog_page(_syslog_entry("CLIENT_ROAMED_2", 1000)))
+    )
+    conn = respx.post(CONN_V2).mock(return_value=httpx.Response(404, text="Not Found"))
+    client, ep = await _v2_only_endpoints(max_retries=0, connectivity=False)
+    assert [e.key for e in await ep.stat_event()] == ["EVT_WU_Roam"]
+    assert [e.key for e in await ep.stat_event()] == ["EVT_WU_Roam"]
+    assert conn.call_count == 1  # latched off for the session
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_connectivity_search_server_error_skips_one_cycle_only():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(200, json=_syslog_page()))
+    conn = respx.post(CONN_V2).mock(
+        side_effect=[
+            httpx.Response(500, text="boom"),
+            httpx.Response(200, json={"data": [_failed_connection(1000)], "has_next": False}),
+        ]
+    )
+    client, ep = await _v2_only_endpoints(max_retries=0, connectivity=False)
+    assert await ep.stat_event() == []
+    assert [e.key for e in await ep.stat_event()] == ["EVT_WU_ConnectFailed"]
+    assert conn.call_count == 2
+    await client.aclose()
 
 
 @respx.mock
@@ -509,4 +622,19 @@ async def test_v2_system_log_stops_at_the_page_cap(monkeypatch):
     client, ep = await _v2_only_endpoints()
     assert len(await ep.stat_event()) == 2
     assert route.call_count == 2  # a runaway page count cannot spin forever
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_connectivity_first_read_backfills_the_retention_then_follows_the_window():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(200, json=_syslog_page()))
+    conn = respx.post(CONN_V2).mock(return_value=httpx.Response(200, json=_NO_FAILURES))
+    client, ep = await _v2_only_endpoints(connectivity=False)
+    await ep.stat_event(within_hours=1)
+    await ep.stat_event(within_hours=1)
+    spans = [
+        (lambda b: b["timestampTo"] - b["timestampFrom"])(json.loads(c.request.content))
+        for c in conn.calls
+    ]
+    assert spans == [30 * 24 * 3600 * 1000, 3600 * 1000]
     await client.aclose()

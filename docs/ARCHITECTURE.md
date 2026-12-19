@@ -221,6 +221,8 @@ Typed wrappers only for endpoints we use. Read set:
 | `stat/health` | 60 s | WAN/www latency, drops, xput, uptime; subsystem status |
 | WebSocket `wss/s/{site}/events` | live | all EVT_* keys in real time |
 | `stat/event` | 5 min | catch-up dedupe for anything the socket missed (3000/page cap, page with `_start`) |
+| v2 `system-log/all` (read-query POST) | 5 min | the event log on Network 9+ consoles that removed `stat/event`: client connect, disconnect and roam |
+| v2 `wifi-connectivity/events` (read-query POST) | with the system-log | failed connections (the step that failed: association, authentication, DHCP, DNS) and failed roams, stored as `EVT_WU_ConnectFailed` / `EVT_WU_RoamFailed`; the only source of attempts that never connected. Latched off where absent |
 | `stat/report/5minutes.{ap,user,gw,site}` | 6 h + startup backfill | fine-grained history the controller only keeps ~1 day |
 | `stat/report/hourly.*`, `daily.*` | daily + backfill | long-window trends |
 | `stat/session` (per problem client) | on demand from detectors | roam/session forensics |

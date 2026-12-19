@@ -110,6 +110,8 @@ _CLIENT_EVENT_KEYS: tuple[str, ...] = (
     "EVT_LU_Disconnected",
     "EVT_WU_Roam",
     "EVT_WU_RoamRadio",
+    "EVT_WU_ConnectFailed",
+    "EVT_WU_RoamFailed",
 )
 
 _WINDOW_RE = re.compile(r"^\s*(\d+)\s*([mhdw])\s*$", re.IGNORECASE)
@@ -1579,7 +1581,8 @@ def client_experience(repo: Repository, params: Mapping[str, Any], now: int) -> 
         rssi = fmt.series_block(points, tier=tier)
 
     total_fail = round(sum(cell["fail"] for cell in per_sle.values()), 2)
-    roams = sum(count for key, count in event_counts.items() if "Roam" in key)
+    # A failed roam is not a roam: count the successful ones by key.
+    roams = sum(event_counts.get(key, 0) for key in ("EVT_WU_Roam", "EVT_WU_RoamRadio"))
     drops = sum(count for key, count in event_counts.items() if "Disconnected" in key)
     if not mine and not event_rows and rssi is None:
         summary = (
