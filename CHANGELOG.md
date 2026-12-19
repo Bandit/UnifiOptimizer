@@ -6,6 +6,14 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The logo is redrawn without its drop shadow, so it stays crisp at small sizes
+  and on dark backgrounds. The web UI's sidebar shows the full logo (the mark
+  and the name) when expanded, and the mark alone when collapsed. The README and
+  the Home Assistant app's Info tab use the new logo; the app card's icon is
+  unchanged.
+
 ## [0.9.5] — 2026-12-19
 
 ### Added

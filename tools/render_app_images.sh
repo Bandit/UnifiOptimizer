@@ -4,11 +4,13 @@
 #   addon/icon.png  256x256, from docs/img/logo-source.png (1024x1024, the mark
 #                   centred on navy): the mark on its navy tile with rounded
 #                   corners.
-#   addon/logo.png  a copy of docs/img/logo-mono-full@2x.png (1030x332), the
-#                   designed logo exported from Figma at 2x. Home Assistant has
-#                   no @2x convention for app images, so the 2x export is the
-#                   one shipped: sharp on high-density screens, scaled down by
-#                   the browser elsewhere. Its source is logo-mono-full.svg.
+#   addon/logo.png  a copy of docs/img/Unifi-Optimizer-Logo@2x.png (1030x332),
+#                   the designed logo exported from Figma at 2x. Home Assistant
+#                   has no @2x convention for app images, so the 2x export is
+#                   the one shipped: sharp on high-density screens, scaled down
+#                   by the browser elsewhere. Its source is
+#                   Unifi-Optimizer-Logo.svg, which the web UI's sidebar also
+#                   uses (web/src/assets/logo-full.svg, a copy).
 #
 # Runs ImageMagick in a throwaway container, so nothing needs
 # installing:
@@ -34,7 +36,7 @@ magick "$src" -crop 680x680+172+172 +repage -resize 256x256 \
   -alpha set -compose DstIn -composite -strip addon/icon.png
 
 # Logo: the 2x export from the design, as is.
-cp docs/img/logo-mono-full@2x.png addon/logo.png
+cp docs/img/Unifi-Optimizer-Logo@2x.png addon/logo.png
 
 chown "$OWNER" addon/icon.png addon/logo.png
 '

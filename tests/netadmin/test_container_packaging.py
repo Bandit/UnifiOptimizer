@@ -189,8 +189,8 @@ def test_addon_has_a_card_icon_and_a_logo():
     # Both are rendered from sources in the repo by a script, so they can be
     # re-made.
     assert (REPO_ROOT / "docs" / "img" / "logo-source.png").is_file()
-    assert (REPO_ROOT / "docs" / "img" / "logo-mono-full.svg").is_file()
-    exported = REPO_ROOT / "docs" / "img" / "logo-mono-full@2x.png"
+    assert (REPO_ROOT / "docs" / "img" / "Unifi-Optimizer-Logo.svg").is_file()
+    exported = REPO_ROOT / "docs" / "img" / "Unifi-Optimizer-Logo@2x.png"
     assert (
         ADDON_DIR / "logo.png"
     ).read_bytes() == exported.read_bytes(), (
@@ -198,6 +198,16 @@ def test_addon_has_a_card_icon_and_a_logo():
     )
     script = REPO_ROOT / "tools" / "render_app_images.sh"
     assert script.stat().st_mode & 0o111, "render_app_images.sh must be executable"
+
+
+def test_web_sidebar_logo_is_the_current_design():
+    """The sidebar shows the full logo from a copy inside web/ (the web build's
+    context); it must not drift from the design in docs/img."""
+    design = REPO_ROOT / "docs" / "img" / "Unifi-Optimizer-Logo.svg"
+    copy = REPO_ROOT / "web" / "src" / "assets" / "logo-full.svg"
+    assert copy.read_bytes() == design.read_bytes(), (
+        "web/src/assets/logo-full.svg is out of date; copy docs/img/Unifi-Optimizer-Logo.svg"
+    )
 
 
 def test_addon_repository_manifest_present():

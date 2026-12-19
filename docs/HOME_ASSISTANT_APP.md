@@ -24,7 +24,7 @@ still `repository.yaml`.
 | `netadmin/addon_options.py` | Translates the structured options (alert channels, plan speeds, the MQTT switch) for `run.sh`. Part of the package, so it ships in the wheel. |
 | `addon/DOCS.md` | The Documentation tab. |
 | `addon/CHANGELOG.md` | The changelog Home Assistant shows in the update dialog. |
-| `addon/icon.png`, `addon/logo.png` | The square image on the app's card and the wide one on its Info tab. `tools/render_app_images.sh` renders the icon from `docs/img/logo-source.png` and copies the logo from `docs/img/logo-mono-full@2x.png`, the 2x export of `logo-mono-full.svg`; change those and re-run the script rather than editing the PNGs here. |
+| `addon/icon.png`, `addon/logo.png` | The square image on the app's card and the wide one on its Info tab. `tools/render_app_images.sh` renders the icon from `docs/img/logo-source.png` and copies the logo from `docs/img/Unifi-Optimizer-Logo@2x.png`, the 2x export of `Unifi-Optimizer-Logo.svg`; change those and re-run the script rather than editing the PNGs here. The web UI's sidebar shows the same logo from a copy, `web/src/assets/logo-full.svg`. |
 
 ## How it is built
 
