@@ -6,6 +6,12 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- CI and release workflows use the Node 24 releases of the GitHub and Docker
+  actions, which clears GitHub's Node 20 deprecation warnings. The web UI now
+  builds on Node 24 in CI, the release workflow and the standalone Dockerfile.
+
 ## [0.9.4] — 2026-12-19
 
 ### Added
