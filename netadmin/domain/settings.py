@@ -45,6 +45,8 @@ WLAN_SETTING_ATTRS: dict[str, str] = {
     "minrate_na_data_rate_kbps": "5 GHz minimum rate",
     "roaming_assistant_na_enabled": "5 GHz roaming assistant",
     "roaming_assistant_na_rssi": "5 GHz roaming assistant level",
+    "roaming_assistant_6e_enabled": "6 GHz roaming assistant",
+    "roaming_assistant_6e_rssi": "6 GHz roaming assistant level",
     "uapsd_enabled": "U-APSD",
     "mcastenhance_enabled": "multicast enhancement",
     "dtim_ng": "2.4 GHz DTIM",
@@ -88,7 +90,11 @@ def value_label(attr: str, value: Optional[str]) -> str:
         return "on"
     if value in ("False", "false"):
         return "off"
-    if attr == "tx_power_set" or attr in ("min_rssi", "roaming_assistant_na_rssi"):
+    if attr == "tx_power_set" or attr in (
+        "min_rssi",
+        "roaming_assistant_na_rssi",
+        "roaming_assistant_6e_rssi",
+    ):
         return f"{value} dBm"
     if attr == "width":
         return f"{value} MHz"

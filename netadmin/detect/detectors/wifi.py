@@ -1,6 +1,6 @@
 """Wi-Fi detectors (``docs/ARCHITECTURE.md`` section 6, ``wifi.*``).
 
-The thirteen RF/roaming detectors, salvaged and re-thresholded from the July 2026
+The fourteen RF/roaming detectors, salvaged and re-thresholded from the July 2026
 playbook research. Each reads only through the :class:`DetectorContext`, never
 touches SQL, never constructs an issue, and lists in ``confounders_checked`` only
 the false-positive traps it *actually* tested this cycle.
@@ -55,6 +55,7 @@ from netadmin.detect.detectors._rssi import (
 )
 from netadmin.detect.engine import COVERAGE_MIN, UNKNOWN, DetectorResult, EvalResult
 from netadmin.domain.entities import Entity, Finding, entity_display_label
+from netadmin.domain.settings import band_label
 from netadmin.domain.types import Cadence, EntityType, Severity
 from netadmin.logging import get_logger
 
@@ -73,6 +74,7 @@ KEY_BAND_STEERING = "wifi.band_steering"
 KEY_MESH_UPLINK = "wifi.mesh_uplink"
 KEY_NEIGHBOR_DENSITY = "wifi.neighbor_density"
 KEY_ROGUE_AP = "wifi.rogue_ap"
+KEY_RADIO_REFUSING = "wifi.radio_refusing"
 
 # entities.entity_type for neighbor/rogue BSS rows, written by the daily
 # ``stat/rogueap`` poll (``netadmin.ingest.collector.ROGUE_BSS_TYPE``). Kept as a
@@ -126,6 +128,10 @@ _KBPS_PER_MBPS = 1000.0
 
 _ROAM_EVENT_KEYS = frozenset({"EVT_WU_Roam", "EVT_WU_RoamRadio"})
 _RADAR_EVENT_KEY = "EVT_AP_RadarDetected"
+_CONNECT_FAILED_KEY = "EVT_WU_ConnectFailed"
+#: A client getting onto a radio: a fresh connection, or a roam onto it (the
+#: event's ``ap``/``radio`` name the radio it landed on).
+_JOIN_EVENT_KEYS = frozenset({"EVT_WU_Connected", "EVT_WU_Roam", "EVT_WU_RoamRadio"})
 _LOST_CONTACT_SUFFIX = "_Lost_Contact"
 
 
@@ -1427,6 +1433,156 @@ class DfsRecurringDetector:
             counts[h] = counts.get(h, 0) + 1
         top = max(counts, key=lambda h: counts[h])
         return top, counts[top] / len(hours)
+
+
+# ====================================================================== #
+# wifi.radio_refusing
+# ====================================================================== #
+class RadioRefusingDetector:
+    """``wifi.radio_refusing`` — a radio that turns every client away.
+
+    A radio can stay up and broadcasting while refusing every association: each
+    attempt fails authentication, the clients fall back to another radio, and
+    nothing else notices because nothing is disconnected or slow. The radio just
+    sits empty. Seen in the field on a 5 GHz radio that refused everyone for a
+    day while its 2.4 GHz neighbour on the same AP picked up the slack.
+
+    Fires per radio on a *refusal streak*: the failed connections to it since
+    its last successful join (a connection or a roam onto it). The streak must
+    hold at least ``min_failures_count`` failures at usable signal
+    (``>= failure_rssi_min_dbm``, so edge-of-cell failures never count), from at
+    least ``min_clients_count`` different clients, and have started at least
+    ``min_streak_s`` ago, so a moment's hiccup between two good joins never
+    fires. At least one of those clients must also have got on somewhere else:
+    joined another radio in the lookback, or be associated to another AP now.
+    That rules out a wrong passphrase, a client that cannot authenticate
+    anywhere, or a network-wide RADIUS fault: the credentials work, only this
+    radio rejects them. The first successful join ends the streak.
+    """
+
+    key = KEY_RADIO_REFUSING
+    scope = EntityType.RADIO
+    cadence = Cadence.WINDOW
+
+    def evaluate(self, ctx: Any) -> EvalResult:
+        lookback_h = float(ctx.threshold(self.key, "lookback_hours", 12))
+        min_failures = int(ctx.threshold(self.key, "min_failures_count", 3))
+        min_clients = int(ctx.threshold(self.key, "min_clients_count", 2))
+        rssi_floor = float(ctx.threshold(self.key, "failure_rssi_min_dbm", -75))
+        min_streak_s = int(ctx.threshold(self.key, "min_streak_s", 3600))
+        window_s = int(lookback_h * 3600)
+        # A verdict built entirely from events: a feed gap reads as "no joins"
+        # and would fire on any radio with a few stale failures in it.
+        if not ctx.event_coverage_ok(window_s):
+            return UNKNOWN
+        start = ctx.now_ts - window_s
+
+        failures: dict[tuple[str, str], list[tuple[int, Optional[int], Any]]] = {}
+        last_join: dict[tuple[str, str], int] = {}
+        joined_radios: dict[int, set[tuple[str, str]]] = {}
+        wanted = {_CONNECT_FAILED_KEY} | _JOIN_EVENT_KEYS
+        for row in ctx.events(keys=wanted, since_ts=start):
+            data = _event_data(row)
+            ap = str(data.get("ap") or "").lower()
+            band = str(data.get("radio") or "").lower()
+            if not ap or not band:
+                continue
+            where = (ap, band)
+            client = row["entity_id"]
+            if row["key"] == _CONNECT_FAILED_KEY:
+                rssi = _as_int(data.get("rssi"))
+                if rssi is not None and rssi < rssi_floor:
+                    continue
+                failures.setdefault(where, []).append((int(row["ts"]), client, data.get("status")))
+            else:
+                last_join[where] = max(last_join.get(where, 0), int(row["ts"]))
+                if client is not None:
+                    joined_radios.setdefault(client, set()).add(where)
+
+        if not failures:
+            return []
+        aps = _aps_by_id(ctx)
+        findings: list[Finding] = []
+        for radio in ctx.entities(EntityType.RADIO):
+            if radio.entity_id is None or not radio.native_id or ":" not in radio.native_id:
+                continue
+            ap_mac, band = radio.native_id.lower().rsplit(":", 1)
+            where = (ap_mac, band)
+            since = last_join.get(where, 0)
+            fails = [f for f in failures.get(where, []) if f[0] > since]
+            if len(fails) < min_failures or ctx.now_ts - fails[0][0] < min_streak_s:
+                continue
+            clients = {c for _, c, _ in fails if c is not None}
+            if len(clients) < min_clients:
+                continue
+            ok_elsewhere = {
+                c
+                for c in clients
+                if joined_radios.get(c, set()) - {where} or self._on_another_ap(ctx, c, ap_mac)
+            }
+            if not ok_elsewhere:
+                continue
+
+            statuses: dict[str, int] = {}
+            for _, _, status in fails:
+                if status:
+                    statuses[str(status)] = statuses.get(str(status), 0) + 1
+            top_status = max(statuses, key=lambda k: statuses[k]) if statuses else None
+            parent = aps.get(radio.parent_id) if radio.parent_id is not None else None
+            band_name = band_label(band)
+            if parent is not None and parent.name and band_name != band:
+                label = f"{parent.name} {band_name}"  # "Hallway 5 GHz", not "Hallway / wifi1"
+            else:
+                label = _radio_label(radio, aps)
+            findings.append(
+                Finding(
+                    detector_key=self.key,
+                    entity=radio,
+                    severity=Severity.P2,
+                    title=f"{label} is refusing every connection",
+                    dims={},
+                    evidence={
+                        "failed_connections": len(fails),
+                        "failing_clients": len(clients),
+                        "clients_ok_elsewhere": len(ok_elsewhere),
+                        "refusing_for_s": int(ctx.now_ts) - fails[0][0],
+                        "empty_for_s": self._empty_for_s(ctx, radio.entity_id),
+                        "top_failure": top_status,
+                        "channel": _radio_channel(ctx, radio),
+                        "band": band,
+                    },
+                    confounders_checked=[
+                        "no_join_since",
+                        "several_clients",
+                        "credentials_work_elsewhere",
+                        "usable_signal",
+                    ],
+                )
+            )
+        return findings
+
+    @staticmethod
+    def _on_another_ap(ctx: Any, client_id: int, ap_mac: str) -> bool:
+        """True when the client's current association is to a different AP."""
+        current = ctx.repo.current_state(client_id, "ap_mac")
+        return bool(current) and str(current).lower() != ap_mac
+
+    @staticmethod
+    def _empty_for_s(ctx: Any, radio_id: int) -> Optional[int]:
+        """Seconds since the radio last had a client, from its polled count.
+
+        Looks back a week; ``None`` when the count was never recorded or the
+        radio has had no client in all that time (so no honest start to give).
+        """
+        rows = getattr(ctx.window(radio_id, "num_sta", 7 * 86_400), "rows", None) or []
+        last = None
+        for row in rows:
+            # A rollup bucket had a client if its max did; a raw row is the count.
+            value = row.get("max") if row.get("max") is not None else row.get("value")
+            if value is not None and float(value) > 0:
+                ts = int(row.get("ts") or 0)
+                last = ts if last is None else max(last, ts)
+        return None if last is None else max(0, int(ctx.now_ts) - last)
 
 
 # ====================================================================== #
@@ -2732,6 +2888,7 @@ __all__ = [
     "KEY_MESH_UPLINK",
     "KEY_NEIGHBOR_DENSITY",
     "KEY_ROGUE_AP",
+    "KEY_RADIO_REFUSING",
     "ROGUE_BSS_TYPE",
     "RF_ENV_TYPE",
     "RF_ENV_PREFIX",
@@ -2741,6 +2898,7 @@ __all__ = [
     "MinRssiMisconfigDetector",
     "ChannelPlanDetector",
     "DfsRecurringDetector",
+    "RadioRefusingDetector",
     "AirtimeSaturationDetector",
     "TxPowerLoudDetector",
     "LegacyRatesDetector",
@@ -2753,7 +2911,7 @@ __all__ = [
 
 
 def wifi_entries() -> list:
-    """The thirteen ``wifi.*`` catalog registrations, in catalog order.
+    """The fourteen ``wifi.*`` catalog registrations, in catalog order.
 
     A factory (not a module constant) so importing this module for its detector
     classes never eagerly builds :class:`~netadmin.detect.catalog.CatalogEntry`
@@ -2768,6 +2926,7 @@ def wifi_entries() -> list:
         CatalogEntry(MinRssiMisconfigDetector(), Severity.P2, "min-RSSI misconfigured on {entity}"),
         CatalogEntry(ChannelPlanDetector(), Severity.P3, "Channel-plan issue on {entity}"),
         CatalogEntry(DfsRecurringDetector(), Severity.P2, "Recurring DFS radar on {entity}"),
+        CatalogEntry(RadioRefusingDetector(), Severity.P2, "{entity} is refusing connections"),
         CatalogEntry(AirtimeSaturationDetector(), Severity.P1, "Airtime saturation on {entity}"),
         CatalogEntry(TxPowerLoudDetector(), Severity.P2, "Loud tx-power on {entity}"),
         CatalogEntry(LegacyRatesDetector(), Severity.P3, "Legacy-rate client {entity}"),

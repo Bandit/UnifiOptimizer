@@ -6,6 +6,17 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A new check, `wifi.radio_refusing`, flags a radio that stays up and broadcasting but
+  turns every client away. It fires when, since the radio's last successful join, at least
+  three connections at usable signal have failed from two or more clients over an hour or
+  more, and at least one of those clients got on another radio, so the passphrase is
+  right. The first successful join clears it. Nothing else caught this, because clients
+  quietly fall back to another radio and nobody is disconnected.
+- The 6 GHz roaming assistant setting and its level are recorded as dated changes,
+  alongside the 5 GHz ones.
+
 ## [0.9.6] — 2026-12-20
 
 ### Changed

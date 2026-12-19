@@ -14,14 +14,14 @@ from netadmin.detect.detectors.infra import (
 from netadmin.domain.types import Cadence, EntityType, Severity
 
 # The full catalog-v1 registration (docs/ARCHITECTURE.md sections 6 & 17): 3 infra
-# + 8 wired + 3 client + 5 wan + 2 net + 13 wifi. All detectors land here as their
+# + 8 wired + 3 client + 5 wan + 2 net + 14 wifi. All detectors land here as their
 # families were completed, so this is the shipped set the daemon runs. The 5th wan
 # detector is wan.latency_shift (the Starlink-actionable CUSUM regime-change
 # detector, the honest substitute for gateway-less bufferbloat); the 12th and 13th
 # wifi detectors are the neighbour-scan pair, wifi.neighbor_density (crowded air,
 # one issue per band) and wifi.rogue_ap (the security claims); the 3rd infra
 # detector is infra.device_overheating (chassis thermal health).
-CATALOG_V1_SIZE = 34
+CATALOG_V1_SIZE = 35
 
 
 def test_default_catalog_registers_catalog_v1() -> None:
