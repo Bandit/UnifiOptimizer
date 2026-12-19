@@ -12,6 +12,10 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   in "Router / wifi0", instead of a bare "wifi0". The loud-power and min-RSSI
   checks also count that gateway as one of the site's APs, so one AP plus a Wi-Fi
   gateway is no longer treated as a single-AP site.
+- Wi-Fi events on a gateway's built-in radio link to the gateway as their AP. They
+  were stored with no AP, so the gateway was missing from a client's timeline and
+  from per-AP disconnect counts. Events already stored are linked on the next
+  reconcile pass.
 
 ### Changed
 

@@ -182,7 +182,12 @@ class FlakyClientDetector:
         since = ctx.now_ts - window_s
 
         clients = [c for c in ctx.entities(EntityType.CLIENT) if c.entity_id is not None]
-        ap_by_id = {a.entity_id: a for a in ctx.entities(EntityType.AP)}
+        # Gateways too: one with built-in Wi-Fi is the AP its clients sit on.
+        ap_by_id = {
+            a.entity_id: a
+            for kind in (EntityType.AP, EntityType.GATEWAY)
+            for a in ctx.entities(kind)
+        }
 
         # First pass: which clients are flaky, and on which AP(s).
         flaky: dict[int, dict[str, Any]] = {}

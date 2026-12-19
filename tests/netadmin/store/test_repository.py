@@ -2366,3 +2366,53 @@ def test_reconcile_all_empty_macs_is_not_a_candidate(repo: Repository) -> None:
     assert rel_ev not in selected
     assert prim_ev not in selected
     assert EventNormalizer(repo).reconcile_unresolved(limit=500) == 0
+
+
+def test_reconcile_links_events_on_a_gateways_own_wifi(repo: Repository) -> None:
+    """A gateway with built-in Wi-Fi names itself as the event's ``ap``. Rows
+    stored before that resolved -- including ones already parked past the retry
+    cap -- are resolvable once the gateway counts, and reconcile links them to
+    it, the same way the normalizer links a fresh event."""
+    from netadmin.ingest.events import EventNormalizer
+    from netadmin.store.repository import _EVENT_RECONCILE_MAX_ATTEMPTS
+
+    client = repo.upsert_entity(Entity(entity_type=EntityType.CLIENT, native_id="02:aa"), ts=1)
+    gateway = repo.upsert_entity(Entity(entity_type=EntityType.GATEWAY, native_id="02:gw"), ts=1)
+    ap = repo.upsert_entity(Entity(entity_type=EntityType.AP, native_id="02:ap"), ts=1)
+    disc = repo.record_event(
+        ts=100,
+        key="EVT_WU_Disconnected",
+        entity_id=client,
+        related_entity_id=None,
+        native_id="ev-disc",
+        data={"key": "EVT_WU_Disconnected", "time": 100_000, "user": "02:aa", "ap": "02:gw"},
+    )
+    roam = repo.record_event(
+        ts=200,
+        key="EVT_WU_Roam",
+        entity_id=client,
+        related_entity_id=None,
+        native_id="ev-roam",
+        data={
+            "key": "EVT_WU_Roam",
+            "time": 200_000,
+            "user": "02:aa",
+            "ap_from": "02:gw",
+            "ap": "02:ap",
+        },
+    )
+    repo._conn.execute(
+        "UPDATE events SET reconcile_attempts=? WHERE id IN (?,?)",
+        (_EVENT_RECONCILE_MAX_ATTEMPTS, disc, roam),
+    )
+
+    assert {int(r["id"]) for r in repo.unresolved_events()} == {disc, roam}
+    assert EventNormalizer(repo).reconcile_unresolved() == 2
+    linked = dict(
+        repo._conn.execute(
+            "SELECT id, related_entity_id FROM events WHERE id IN (?,?)", (disc, roam)
+        ).fetchall()
+    )
+    assert linked == {disc: gateway, roam: gateway}
+    assert ap != gateway
+    assert repo.unresolved_events() == []
