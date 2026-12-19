@@ -37,8 +37,8 @@ from typing import Any, Optional
 
 from netadmin.logging import get_logger
 
-from . import system_log
-from .auth import UnifiError
+from . import system_log, wifi_connectivity
+from .auth import UnifiAuthError, UnifiError
 from .client import UnifiClient
 from .models import (
     Alarm,
@@ -136,6 +136,9 @@ class Endpoints:
         # :meth:`stat_event`). Reset on process restart, which re-probes.
         self._event_endpoint: Optional[str] = None
         self._event_disabled: bool = False
+        # Sticky "this console has no wifi-connectivity search" latch; see
+        # :meth:`_page_connectivity_failures`. Reset on process restart.
+        self._connectivity_disabled: bool = False
         # Sticky "this console has no usable alarm read route" latch; see
         # :meth:`list_alarm`. Reset on process restart, which re-probes.
         self._alarm_disabled: bool = False
@@ -277,7 +280,49 @@ class Endpoints:
                 system_log.SYSTEM_LOG_MAX_PAGES,
             )
         if max_events is not None:
-            return events[:max_events]
+            events = events[:max_events]
+        # Failed connections and roams never reach the system-log; the same
+        # window is read from the Connectivity view's search alongside it.
+        return events + await self._page_connectivity_failures(hours)
+
+    async def _page_connectivity_failures(self, hours: int) -> list[Event]:
+        """Failed connections and roams over the last ``hours``, as classic events.
+
+        Best effort: a console without the route latches it off for the session,
+        and any other read error skips this cycle's failures without failing the
+        system-log read it rides on. An auth error still surfaces.
+        """
+        if self._connectivity_disabled:
+            return []
+        now_ms = int(time.time() * 1000)
+        start_ms = now_ms - int(hours) * 3600 * 1000
+        events: list[Event] = []
+        try:
+            for page in range(wifi_connectivity.WIFI_CONNECTIVITY_MAX_PAGES):
+                body = wifi_connectivity.query_body(start_ms, now_ms, page)
+                payload = await self._c.post_read_query(
+                    wifi_connectivity.WIFI_CONNECTIVITY_ENDPOINT, body
+                )
+                rows = payload.get("data") or []
+                events.extend(wifi_connectivity.to_events(rows))
+                total = payload.get("total_page_count")
+                if not rows or payload.get("has_next") is False:
+                    break
+                if isinstance(total, int) and page + 1 >= total:
+                    break
+        except UnifiAuthError:
+            raise
+        except UnifiError as exc:
+            if _route_absent(exc) or any(s in str(exc) for s in _V2_ABSENT_STATUS):
+                self._connectivity_disabled = True
+                logger.info(
+                    "WiFi connectivity events not available on this console (%s); "
+                    "failed connections will not be recorded this session.",
+                    exc,
+                )
+            else:
+                logger.warning("WiFi connectivity events read failed this cycle: %s", exc)
+            return []
         return events
 
     async def _page_events(

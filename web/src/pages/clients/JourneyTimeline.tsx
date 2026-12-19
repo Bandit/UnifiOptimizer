@@ -101,6 +101,19 @@ function describe(ev: JourneyEvent): Described {
     };
   }
 
+  if (ev.key === 'EVT_WU_ConnectFailed' || ev.key === 'EVT_WU_RoamFailed') {
+    const status = typeof d.status === 'string' ? d.status.replace(/_/g, ' ').toLowerCase() : null;
+    const rssi = typeof d.rssi === 'number' ? `${d.rssi} dBm` : null;
+    const roam = ev.key === 'EVT_WU_RoamFailed';
+    const bits = [ap ? `${roam ? 'to' : 'on'} ${ap}` : null, status, rssi].filter(Boolean);
+    return {
+      icon: TriangleAlert,
+      title: roam ? 'Failed to roam' : 'Failed to connect',
+      detail: bits.join(' · ') || undefined,
+      tone: 'warn',
+    };
+  }
+
   if (ev.key.startsWith('ANOMALY_')) {
     const raw = (d.anomaly as string) ?? ev.msg ?? undefined;
     return { icon: TriangleAlert, title: `Anomaly · ${anomalyLabel(ev.key, raw)}`, tone: 'warn' };
