@@ -10,6 +10,7 @@
 
 import { authHeaders, markAuthRequired } from './token';
 import type {
+  ChangeOutcomes,
   ChangeRecord,
   EventQuery,
   Health,
@@ -98,3 +99,7 @@ export const listChanges = (scope: { issue_id?: number; entity_id?: number } = {
   request<{ changes: ChangeRecord[]; count: number }>(
     `/api/changes${qs({ ...scope })}`,
   );
+
+/** Settings changes seen on the controller, each measured before and after. */
+export const getChangeOutcomes = () =>
+  request<ChangeOutcomes>('/api/analytics/change-outcomes');

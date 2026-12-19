@@ -38,6 +38,7 @@ Every tool takes plain arguments and returns JSON led by a one-to-two sentence
 | `netadmin_metric_history` | One entity's metric over time, next to its learned baseline. | `entity` (required), `metric` (required, e.g. `rssi`, `cu_total`, `wan_latency`), `window` (default `7d`), `start`, `end`, `limit` | "Show me this AP's channel utilization this week against what's normal for it." |
 | `netadmin_events_around` | What else broke at the same time? | `at` or `issue` (pass one, as the anchor), `radius` (default `30m`), `entity`, `limit` | An issue started at 3 a.m. and you want everything else the controller reported in that window. |
 | `netadmin_client_experience` | One client's story: SLE breakdown, roams/disconnects, AP history, RSSI trend. | `entity` (required), `window` (default `7d`), `start`, `end`, `limit` | "My laptop keeps dropping Wi-Fi" -- pull its whole week in one call. |
+| `netadmin_change_outcomes` | Did a change help? Each recorded radio, Wi-Fi network or firmware change, measured before and after with a verdict. | `window` (default `30d`), `change`, `limit` | "I lowered the hallway AP's power yesterday. Did it help?" |
 
 ## 1. Transport / topology
 
@@ -58,7 +59,7 @@ daemon as sole writer.
   `(Repository, params) -> dict`. `netadmin/mcp/server.py` binds them to the MCP
   SDK over stdio.
 
-## 2. Tools (11), prefix `netadmin_`
+## 2. Tools (12), prefix `netadmin_`
 
 Conventions: `entity` params accept entity_id, MAC or name (resolve via existing
 `list_entities`/`get_entity`; ambiguity returns a candidate list, never a guess).
@@ -93,6 +94,9 @@ returned ID is accepted by drill-down tools.
     ts, grouped by key with exemplars. (`query_events`/`read_events`)
 11. `netadmin_client_experience` - one client's story: SLE breakdown,
     roams/disconnects, AP history, RSSI trend.
+12. `netadmin_change_outcomes` - did a change help: recorded settings changes,
+    grouped, with event rates and radio satisfaction before and after and a
+    verdict. (`analytics.change_outcomes`)
 
 Add the two new Repository read methods (`list_issue_history`,
 `list_state_changes`) in the store module (keep SQL in the store per the

@@ -412,7 +412,21 @@ def map_device(device: Device, ts: int, *, site_id: str = "default") -> Mapping:
         if radio.tx_power is not None:
             meta["tx_power"] = radio.tx_power
         cfg = radio_config_by_name.get(radio.name)
+        radio_tracked: dict[str, Any] = {"channel": radio.channel}
         if cfg is not None:
+            # The operator's settings, diffed into state_changes so a change made
+            # in the UniFi UI is dated with its old and new values (the
+            # vocabulary is netadmin.domain.settings.RADIO_SETTING_ATTRS).
+            radio_tracked.update(
+                {
+                    "channel_setting": cfg.channel,
+                    "width": cfg.ht,
+                    "tx_power_mode": cfg.tx_power_mode,
+                    "tx_power_set": cfg.tx_power,
+                    "min_rssi_enabled": cfg.min_rssi_enabled,
+                    "min_rssi": cfg.min_rssi,
+                }
+            )
             # Only added when the config row exists and the value is non-None,
             # so a controller that omits them leaves meta exactly as before
             # (the detector already guards on min_rssi_enabled being truthy).
@@ -437,7 +451,7 @@ def map_device(device: Device, ts: int, *, site_id: str = "default") -> Mapping:
                     last_seen_ts=ts,
                     meta=meta,
                 ),
-                tracked_attrs={"channel": radio.channel},
+                tracked_attrs=radio_tracked,
                 parent_ref=dev_ref,
             )
         )

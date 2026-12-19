@@ -376,3 +376,86 @@ export interface HeartbeatFrame {
 }
 
 export type WsFrame = IssueTransitionFrame | HeartbeatFrame;
+
+/* ---- Change outcomes (GET /api/analytics/change-outcomes) ------------------ */
+
+export type OutcomeStatus =
+  | 'better'
+  | 'worse'
+  | 'mixed'
+  | 'no_change'
+  | 'insufficient'
+  | 'too_early';
+
+export type MetricStatus = 'better' | 'worse' | 'no_change' | 'insufficient' | 'none' | 'up' | 'down';
+
+export interface OutcomeWindow {
+  start_ts: number;
+  end_ts: number;
+}
+
+export interface OutcomeMetric {
+  key: string;
+  label: string;
+  better: 'lower' | 'higher' | null;
+  status: MetricStatus;
+  /** `matched`: the same hours a week earlier; `adjacent`: the hours just before. */
+  basis: 'matched' | 'adjacent' | null;
+  before: OutcomeWindow | null;
+  before_count?: number;
+  after_count?: number;
+  before_per_h?: number | null;
+  after_per_h?: number | null;
+  change_pct?: number | null;
+  p_value?: number | null;
+  before_mean?: number | null;
+  after_mean?: number | null;
+}
+
+export interface OutcomeVerdict {
+  status: OutcomeStatus;
+  better: string[];
+  worse: string[];
+  guardrails_worse: string[];
+}
+
+export interface ChangeOutcome {
+  id: string;
+  start_ts: number;
+  end_ts: number;
+  origin: 'settings' | 'automatic';
+  summary: string;
+  changes: {
+    ts: number;
+    entity_id: number;
+    entity_type: string;
+    target: string;
+    setting: string;
+    setting_label: string;
+    from: string | null;
+    to: string;
+    from_label: string | null;
+    to_label: string;
+    entity?: EntityRef | null;
+  }[];
+  after: OutcomeWindow & { hours: number };
+  verdict: OutcomeVerdict;
+  scopes: { kind: 'radios' | 'device' | 'network'; label: string; metrics: OutcomeMetric[] }[];
+  clients: {
+    entity_id: number;
+    name: string | null;
+    before_median_dbm: number;
+    after_median_dbm: number;
+    change_db: number;
+    edge: boolean;
+  }[];
+  checkpoints: { after_s: number; verdict: OutcomeVerdict }[];
+  confounders: { kind: string; text: string; ts?: number }[];
+}
+
+export interface ChangeOutcomes {
+  now: number;
+  window_s: number;
+  coverage: { events_since_ts: number | null; failures_since_ts: number | null };
+  changes: ChangeOutcome[];
+}

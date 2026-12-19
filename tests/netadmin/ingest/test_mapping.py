@@ -612,3 +612,49 @@ def test_empty_device_is_safe():
 def test_module_exports_sample_batch():
     assert hasattr(m, "SampleBatch")
     assert hasattr(m, "Mapping")
+
+
+def test_radio_settings_are_tracked_so_changes_are_dated():
+    """The operator's radio settings are diffed into state_changes (change_outcomes)."""
+    device = make_device(
+        mac="aa:bb:cc:dd:ee:03",
+        radio_table_stats=[{"name": "wifi1", "radio": "na", "channel": 149, "ht": 80}],
+        radio_table=[
+            {
+                "name": "wifi1",
+                "radio": "na",
+                "channel": 149,
+                "ht": 80,
+                "tx_power_mode": "custom",
+                "tx_power": 20,
+                "min_rssi_enabled": False,
+                "min_rssi": -76,
+            }
+        ],
+    )
+    radio = next(
+        r for r in map_device(device, TS).inventory if r.entity.entity_type is EntityType.RADIO
+    )
+    assert radio.tracked_attrs == {
+        "channel": 149,
+        "channel_setting": 149,
+        "width": 80,
+        "tx_power_mode": "custom",
+        "tx_power_set": 20,
+        "min_rssi_enabled": False,
+        "min_rssi": -76,
+    }
+
+
+def test_auto_channel_setting_is_tracked_as_auto():
+    device = make_device(
+        mac="aa:bb:cc:dd:ee:04",
+        radio_table_stats=[{"name": "wifi0", "radio": "ng", "channel": 6}],
+        radio_table=[{"name": "wifi0", "radio": "ng", "channel": "auto", "tx_power_mode": "auto"}],
+    )
+    radio = next(
+        r for r in map_device(device, TS).inventory if r.entity.entity_type is EntityType.RADIO
+    )
+    assert radio.tracked_attrs["channel"] == 6
+    assert radio.tracked_attrs["channel_setting"] == "auto"
+    assert radio.tracked_attrs["tx_power_set"] is None  # dropped by the collector

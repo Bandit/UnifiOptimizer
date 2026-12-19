@@ -8,7 +8,7 @@ Every tool is read-only. The server opens the SQLite file with `mode=ro` and
 `PRAGMA query_only`, imports nothing from the fix, ingest or config layers, and
 holds no controller credentials. It cannot change your network or your database.
 
-There are two ways to reach it, with the same 11 tools behind both.
+There are two ways to reach it, with the same 12 tools behind both.
 
 | | `netadmin-mcp` (stdio) | `/mcp` on the daemon (HTTP) |
 |---|---|---|
@@ -174,6 +174,16 @@ One client's story: service-level breakdown, disconnects and roams, which APs it
 moved between, and its RSSI trend.
 *Parameters:* entity reference, `window`.
 *Reach for it when:* "Why is my laptop bad in the kitchen?"
+
+### `netadmin_change_outcomes`
+Did a change help? Every recorded change to radio power, channel, width or
+minimum RSSI, to a Wi-Fi network's settings, or to firmware. Changes made together
+are one change. Each comes with failed connections, disconnects, weak connections,
+roams and radio satisfaction before and after, for the changed radios and the
+whole network, clients whose signal moved, and a verdict at one day, three days and
+a week.
+*Parameters:* `window` (default and maximum `30d`), `change` (one change's id).
+*Reach for it when:* "I lowered the hallway AP's power yesterday. Did it help?"
 
 ## Entity references
 

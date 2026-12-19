@@ -81,4 +81,5 @@ def demo_params(demo_repo: Repository) -> dict[str, dict[str, Any]]:
         "netadmin_metric_history": {"entity": str(client_id), "metric": "rssi"},
         "netadmin_events_around": {"issue": issue_id, "radius": "6h"},
         "netadmin_client_experience": {"entity": str(client_id)},
+        "netadmin_change_outcomes": {},
     }

@@ -227,9 +227,42 @@ Typed wrappers only for endpoints we use. Read set:
 | `stat/report/hourly.*`, `daily.*` | daily + backfill | long-window trends |
 | `stat/session` (per problem client) | on demand from detectors | roam/session forensics |
 | `stat/rogueap` (`within=24`) | daily | neighbor/rogue BSS inventory for CCI and coverage context; the poll keeps a per-BSS sighting log and distinct-channel log in `meta` |
-| `rest/wlanconf` | daily (GET) | our own configured SSIDs, as `wlan` entities. A read: it is what lets `wifi.rogue_ap` tell one of our SSIDs from a neighbour's. Absent route degrades to the client-reported ESSID fallback |
+| `rest/wlanconf` | 15 min (GET) | our own configured SSIDs, as `wlan` entities, and their settings (fast roaming, minimum rates, WPA3, ...) as tracked attributes. A read: it is what lets `wifi.rogue_ap` tell one of our SSIDs from a neighbour's. Absent route degrades to the client-reported ESSID fallback |
 | `list/alarm`, `stat/anomalies` | 15 min | controller-side anomaly signals |
 | `stat/sitedpi` (if enabled) | daily | traffic context, optional |
+
+#### Settings changes and what happened after
+
+The operator's settings are tracked attributes, so a change made in the UniFi UI is
+recorded in `state_changes` with its time and old and new values. The vocabulary is
+`netadmin/domain/settings.py`: per radio (from `stat/device` `radio_table`) the
+channel and channel setting, width, power mode, custom power and minimum RSSI; per
+Wi-Fi network (from `rest/wlanconf`) the settings that affect roaming and
+connecting; per device, firmware. The first value seen is not a change, so install
+and adoption record nothing.
+
+`netadmin/analytics/change_outcomes.py` groups changes made within 30 minutes of
+each other into one change and measures each:
+
+- **After** runs from the change to now, a week, or the next change.
+- **Before** is the same hours a week earlier, so the household's routine matches.
+  When that window is not on record, or another change falls inside it, the hours
+  just before the change are used and marked `adjacent`.
+- **Metrics**, for the changed radios (or device) and the whole network: failed
+  connections, failed roams, disconnects, connections and roams at -75 dBm or
+  weaker, roams (context only), and mean radio satisfaction. Per client, the median
+  signal of connections and roams onto the changed radios.
+- **Judgement:** a two-rate exact binomial test (normal approximation above 2000
+  events). A metric is better or worse only when p < 0.05, the rates differ by 20%
+  or more, and there are at least 6 events. The verdict at 1 day, 3 days and a week
+  is `better`, `worse`, `mixed` (better on the changed radios, worse on the network
+  or a client pushed to -75 dBm or weaker), `no_change` or `insufficient`; under a
+  day it is `too_early`. Notes name what could muddy it: the next change cutting
+  the window short, an adjacent baseline, device restarts, or a channel change the
+  controller made by itself.
+
+It is served at `GET /api/analytics/change-outcomes`, on the Changes page above the
+fix ledger, and by the `netadmin_change_outcomes` MCP tool. It opens no issues.
 
 Write set (Phase 4, all gated): `rest/device/{id}` (radio_table overrides: channel, ht, tx_power_mode/tx_power, min_rssi), `port_overrides` in the same PUT, `cmd/devmgr` (`power-cycle` port, `restart`, `speedtest`), `rest/wlanconf`, `cmd/stamgr` (`kick-sta` only; never block without explicit user action).
 

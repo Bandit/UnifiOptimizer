@@ -14,7 +14,7 @@ data ("this controller does not expose it"), never an error.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -137,6 +137,12 @@ class RadioTable(_Base):
     min_rssi: Optional[int] = None
     min_rssi_enabled: Optional[bool] = None
     tx_power_mode: Optional[str] = None  # "auto" | "medium" | "high" | "low" | "custom"
+    # The operator's settings, recorded as state changes so a change made in the
+    # UniFi UI is dated (analytics/change_outcomes.py). ``tx_power`` is present
+    # only in custom mode; ``channel`` is a number or "auto"; ``ht`` is the width.
+    tx_power: Optional[int] = None
+    channel: Optional[Union[int, str]] = None
+    ht: Optional[int] = None
 
 
 class Uplink(_Base):

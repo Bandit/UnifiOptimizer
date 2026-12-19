@@ -41,7 +41,7 @@ _EMPTY_DB_PARAMS: dict[str, dict[str, Any]] = {
 
 
 def test_every_tool_is_registered_with_the_prefix_and_routing_sentence() -> None:
-    assert len(tools.TOOLS) == 11
+    assert len(tools.TOOLS) == 12
     for name, spec in tools.TOOLS.items():
         assert name.startswith("netadmin_")
         assert spec.description.startswith("History:")

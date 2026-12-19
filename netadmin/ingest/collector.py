@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from netadmin.domain.entities import Entity
+from netadmin.domain.settings import WLAN_SETTING_ATTRS
 from netadmin.domain.types import EntityType
 from netadmin.ingest.mapping import (
     EntityRecord,
@@ -468,7 +469,7 @@ class Collector:
                     }.items()
                     if v is not None
                 }
-                self._repo.upsert_entity(
+                eid = self._repo.upsert_entity(
                     Entity(
                         entity_type=EntityType.WLAN,
                         native_id=str(w.id or w.name),
@@ -480,6 +481,16 @@ class Collector:
                     ),
                     ts=ts,
                 )
+                # The network's settings as dated changes (fast roaming, minimum
+                # rates, WPA3, ...): what change_outcomes measures afterwards.
+                wlan_settings = w.model_dump(exclude_none=True)
+                tracked = {
+                    attr: wlan_settings[attr]
+                    for attr in WLAN_SETTING_ATTRS
+                    if isinstance(wlan_settings.get(attr), (bool, int, float, str))
+                }
+                if tracked:
+                    self._repo.sync_entity_state(eid, tracked, ts=ts)
 
     async def _collect_alarms(self, ts: int) -> None:
         """``list/alarm`` every 15 min -> controller alarms into ``events``.
@@ -648,7 +659,7 @@ def build_scheduler(
         (JOB_EVENTS_CATCHUP, collector.events_catchup, getattr(poll, "event_catchup_s", 300)),
         (JOB_REPORTS_5MIN, collector.reports_5min, getattr(poll, "report_5min_s", 21_600)),
         (JOB_ROGUEAP, collector.rogueap, getattr(poll, "rogueap_s", 86_400)),
-        (JOB_WLANCONF, collector.wlanconf, getattr(poll, "wlanconf_s", 86_400)),
+        (JOB_WLANCONF, collector.wlanconf, getattr(poll, "wlanconf_s", 900)),
         (JOB_ALARMS, collector.alarms, getattr(poll, "alarm_s", 900)),
         (JOB_ANOMALIES, collector.anomalies, getattr(poll, "anomaly_s", 900)),
     ]

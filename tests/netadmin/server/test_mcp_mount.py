@@ -13,7 +13,7 @@ tests pin the whole posture ladder and the read-only guarantee:
   never throttled;
 - SDK absent with a token set -> 503 naming the install line, but only for a
   caller who already authenticated;
-- authenticated -> a real MCP session serving all 11 tools;
+- authenticated -> a real MCP session serving all 12 tools;
 - the connection behind those tools cannot write, and is not the daemon's;
 - the schema gate still fires here, not just at stdio startup;
 - and the two credentials never cross over in either direction.
@@ -338,7 +338,7 @@ async def test_503_when_the_lifespan_never_ran(mcp_app: Any) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Posture 5: authenticated -> a real MCP session over all 11 tools
+# Posture 5: authenticated -> a real MCP session over all 12 tools
 # --------------------------------------------------------------------------- #
 @requires_sdk
 async def test_initialize_announces_this_build(mcp_app: Any) -> None:
@@ -351,14 +351,14 @@ async def test_initialize_announces_this_build(mcp_app: Any) -> None:
 
 
 @requires_sdk
-async def test_tools_list_returns_all_eleven_tools(mcp_app: Any) -> None:
+async def test_tools_list_returns_all_twelve_tools(mcp_app: Any) -> None:
     async with mcp_app.router.lifespan_context(mcp_app), _client(mcp_app) as client:
         await _session(client)
         listed = await client.post("/mcp", headers=_headers(), json=_TOOLS_LIST)
 
     assert listed.status_code == 200
     served = listed.json()["result"]["tools"]
-    assert len(served) == 11
+    assert len(served) == 12
     assert {tool["name"] for tool in served} == set(mcp_tools.TOOLS)
     # The same registry the stdio server binds, descriptions and schemas included.
     for tool in served:
@@ -676,7 +676,7 @@ async def _startup_log(app: Any) -> list[str]:
 @requires_sdk
 async def test_startup_logs_the_mounted_posture(mcp_app: Any) -> None:
     messages = await _startup_log(mcp_app)
-    assert any("/mcp mounted" in m and "11 tools" in m for m in messages)
+    assert any("/mcp mounted" in m and "12 tools" in m for m in messages)
 
 
 async def test_startup_logs_the_disabled_posture(app: Any) -> None:

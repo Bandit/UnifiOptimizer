@@ -14,9 +14,20 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   each client's journey with the AP, band, signal and the step that failed, such
   as an authentication failure. Before, a client that never connected left no
   trace.
+- Changes are followed up. Changes to radio power, channel, width and minimum
+  RSSI, to a Wi-Fi network's settings (fast roaming, minimum data rates, WPA3 and
+  more) and to firmware are recorded with their time, wherever they were made.
+  The Changes page shows what happened after each one: failed connections,
+  disconnects, weak connections, roams and radio satisfaction, for the changed
+  radios and the whole network, against the same hours a week earlier. Each gets
+  a verdict at one day, three days and a week, the clients whose signal moved,
+  and notes on anything that could muddy the result. The new
+  `netadmin_change_outcomes` MCP tool answers "did that change help?".
 
 ### Changed
 
+- Wi-Fi network settings are read every 15 minutes instead of daily (still a
+  read-only GET), so a change to them is dated closely enough to measure.
 - The "2.4/5 GHz power imbalance" issue needs evidence, not just the two power
   settings. It is raised only when dual-band clients keep dropping off that
   2.4 GHz radio at weak signal (three or more drops at -75 dBm or weaker in 7

@@ -20,7 +20,7 @@ existing API:
 * :mod:`netadmin.mcp.tools` is transport-agnostic: plain
   ``(Repository, params) -> dict`` functions, unit-testable with no SDK present.
 * :mod:`netadmin.mcp.server` owns the stdio binding and
-  :func:`netadmin.mcp.server.build_server`, the one place the 11 tools are
+  :func:`netadmin.mcp.server.build_server`, the one place the 12 tools are
   registered on an SDK server object.
 * The SDK is imported lazily, inside functions, by the only two modules that
   need it -- :mod:`netadmin.mcp.server` and the daemon's remote mount
