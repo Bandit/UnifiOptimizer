@@ -6,6 +6,8 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.5] — 2026-12-19
+
 ### Added
 
 - Failed Wi-Fi connections and failed roams are recorded. They come from the
@@ -333,6 +335,7 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
+[0.9.5]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Bandit/UnifiOptimizer/compare/111b056...v0.9.3
 [0.9.2]: https://github.com/Bandit/UnifiOptimizer/compare/26b796c...111b056
