@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.5
+
+- The Changes page shows what happened after each change to your network:
+  radio power, channel, width and minimum RSSI, Wi-Fi network settings and
+  firmware, wherever you made it. Failed connections, disconnects, weak
+  connections and roams are compared with the same hours a week earlier, with
+  a verdict after a day, three days and a week.
+- Failed Wi-Fi connections and failed roams are recorded, with the AP, signal
+  and the step that failed (such as an authentication failure). They show in
+  the timeline and in each device's history.
+- Wi-Fi on a gateway with built-in radios (UDR, UX, Express) is named after the
+  gateway, and its events are linked to it.
+- The "2.4/5 GHz power imbalance" issue appears only when devices actually
+  keep dropping off the 2.4 GHz radio at weak signal.
+
 ## 0.9.4
 
 - Updates now download a ready-made image instead of building the app on
