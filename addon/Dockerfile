@@ -35,7 +35,7 @@ ENV NETADMIN_DATA_DIR=/data \
 # Kept in lockstep with addon/config.yaml and pyproject.toml (a test enforces
 # it). A missing wheel under this exact name means the wheel in the context is
 # from a different version; fail rather than ship a mismatch.
-ARG NETADMIN_VERSION=0.9.5
+ARG NETADMIN_VERSION=0.9.6
 
 # --no-cache keeps the wheel cache out of the layer. --only-binary=:all: is the
 # guard that matters on musl: it fails loudly if any dependency lacks a

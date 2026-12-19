@@ -6,6 +6,8 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-12-20
+
 ### Changed
 
 - The logo is redrawn without its drop shadow, so it stays crisp at small sizes
@@ -343,6 +345,7 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
+[0.9.6]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Bandit/UnifiOptimizer/compare/111b056...v0.9.3
