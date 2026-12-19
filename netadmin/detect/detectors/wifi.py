@@ -284,9 +284,34 @@ def _radios_by_ap(radios: Iterable[Entity]) -> dict[int, list[Entity]]:
     return grouped
 
 
+_RADIO_HOSTS = (EntityType.AP, EntityType.GATEWAY)
+
+
 def _aps_by_id(ctx: Any) -> dict[int, Entity]:
-    """AP ``entity_id`` -> AP entity, for parent-qualifying a radio's title."""
-    return {ap.entity_id: ap for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
+    """``entity_id`` -> device for everything that can host a radio.
+
+    That is APs plus gateways: a gateway with built-in Wi-Fi (UDR, UX, Express)
+    parents its own radios, and leaving it out titled them a bare ``wifi0``.
+    Not a count of Wi-Fi APs, since a wired-only gateway is here too: count
+    with :func:`_wifi_device_count`.
+    """
+    return {
+        dev.entity_id: dev
+        for kind in _RADIO_HOSTS
+        for dev in ctx.entities(kind)
+        if dev.entity_id is not None
+    }
+
+
+def _wifi_device_count(ctx: Any) -> int:
+    """How many devices broadcast Wi-Fi: every AP, plus any gateway with a radio.
+
+    An AP counts before its radios are seen; a gateway counts only once it
+    parents a radio, so a wired-only gateway never makes a site look multi-AP.
+    """
+    aps = {ap.entity_id for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
+    hosts = {r.parent_id for r in ctx.entities(EntityType.RADIO) if r.parent_id is not None}
+    return len(aps | hosts)
 
 
 def _radio_label(radio: Entity, aps: dict[int, Entity]) -> str:
@@ -1023,8 +1048,8 @@ class MinRssiMisconfigDetector:
             return UNKNOWN
 
         strict_floor = float(ctx.threshold(self.key, "strict_floor_dbm", -70))
-        aps = {ap.entity_id: ap for ap in ctx.entities(EntityType.AP) if ap.entity_id is not None}
-        ap_count = len(aps)
+        aps = _aps_by_id(ctx)
+        ap_count = _wifi_device_count(ctx)
 
         findings: list[Finding] = []
         for radio in ctx.entities(EntityType.RADIO):
@@ -1510,7 +1535,7 @@ class TxPowerLoudDetector:
         radios = [r for r in ctx.entities(EntityType.RADIO) if r.entity_id is not None]
         by_ap = _radios_by_ap(radios)
         aps = _aps_by_id(ctx)
-        ap_count = len(aps)
+        ap_count = _wifi_device_count(ctx)
         if ap_count < 2:
             return []  # single-AP: loud power is not a cell-overlap problem
 

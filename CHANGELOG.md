@@ -6,6 +6,13 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Issues on a gateway's built-in Wi-Fi (a UDR, UX or Express) name the gateway, as
+  in "Router / wifi0", instead of a bare "wifi0". The loud-power and min-RSSI
+  checks also count that gateway as one of the site's APs, so one AP plus a Wi-Fi
+  gateway is no longer treated as a single-AP site.
+
 ### Changed
 
 - CI and release workflows use the Node 24 releases of the GitHub and Docker

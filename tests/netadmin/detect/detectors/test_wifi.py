@@ -1176,6 +1176,71 @@ def test_tx_power_imbalance_subcase(repo: Repository) -> None:
     assert any(f.dims.get("subtype") == "band_imbalance" for f in findings)
 
 
+def mk_gateway(repo: Repository, native_id: str, *, name: Optional[str] = None) -> int:
+    return repo.upsert_entity(
+        Entity(entity_type=EntityType.GATEWAY, native_id=native_id, name=name, meta={}),
+        ts=NOW,
+    )
+
+
+def test_tx_power_imbalance_on_gateway_radio_names_the_gateway(repo: Repository) -> None:
+    # A gateway with built-in Wi-Fi parents its own radios; the title must name
+    # it, as it does an AP, not leave a bare "wifi0".
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1", name="Router")
+    mk_ap(repo, "ap-1", name="Office")
+    r24 = repo.upsert_entity(
+        Entity(
+            entity_type=EntityType.RADIO,
+            native_id="gw-1:ng",
+            name="wifi0",
+            parent_id=gw,
+            meta={"band": "ng", "tx_power": 16},
+        ),
+        ts=NOW,
+    )
+    mk_radio(repo, "gw-1:na", gw, band="na", meta_extra={"tx_power": 16})
+
+    findings = TxPowerLoudDetector().evaluate(_ctx(repo))
+    imbalance = [f for f in findings if f.dims.get("subtype") == "band_imbalance"]
+    assert len(imbalance) == 1
+    assert imbalance[0].entity.entity_id == r24
+    assert imbalance[0].title == "2.4/5 GHz power imbalance on Router / wifi0"
+
+
+def test_tx_power_counts_a_wifi_gateway_as_an_ap(repo: Repository) -> None:
+    # One AP plus a gateway that broadcasts Wi-Fi is a multi-AP site.
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1")
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "gw-1:na", gw, band="na")
+    mk_radio(repo, "ap-1:na", ap1, band="na", meta_extra={"tx_power_mode": "high"})
+
+    findings = TxPowerLoudDetector().evaluate(_ctx(repo))
+    assert [f.dims["subtype"] for f in findings] == ["loud_power"]
+    assert findings[0].evidence["ap_count"] == 2
+
+
+def test_tx_power_ignores_a_wired_only_gateway(repo: Repository) -> None:
+    seed_cov(repo)
+    mk_gateway(repo, "gw-1")  # no radios: not a Wi-Fi device
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "ap-1:na", ap1, band="na", meta_extra={"tx_power_mode": "high"})
+    assert TxPowerLoudDetector().evaluate(_ctx(repo)) == []
+
+
+def test_min_rssi_counts_a_wifi_gateway_as_a_roam_target(repo: Repository) -> None:
+    # Gateway Wi-Fi plus one AP: a lenient floor is not a single-AP misconfig.
+    seed_cov(repo)
+    gw = mk_gateway(repo, "gw-1")
+    ap1 = mk_ap(repo, "ap-1")
+    mk_radio(repo, "gw-1:na", gw, band="na")
+    mk_radio(
+        repo, "ap-1:na", ap1, band="na", meta_extra={"min_rssi_enabled": True, "min_rssi": -80}
+    )
+    assert MinRssiMisconfigDetector().evaluate(_ctx(repo)) == []
+
+
 def test_tx_power_suppressed_single_ap(repo: Repository) -> None:
     seed_cov(repo)
     ap1 = mk_ap(repo, "ap-1")
