@@ -1214,7 +1214,7 @@ the release workflow are the reference path and stay untouched by the other two.
 |---|---|---|---|
 | pip | GitHub release wheel (bundles `netadmin/_webui/`) | host Python 3.11+ | `NETADMIN_DATA_DIR`, else `./data` |
 | Docker | `Dockerfile.netadmin`, built locally | `python:3.12-slim` | named volume at `/app/data` |
-| HA add-on | `addon/`, builds the wheel from a pinned commit | HA Python base (Alpine) | Supervisor `/data` |
+| HA app | `ghcr.io/bandit/unifioptimizer-{arch}`, the release wheel installed by `addon/Dockerfile` in CI | HA Python base (Alpine) | Supervisor `/data` |
 
 ### Invariants every container path holds
 

@@ -25,8 +25,14 @@ Nothing leaves your network unless you configure an optional integration
 
 ## Running safely
 
-- Bind the daemon to `127.0.0.1` (the default). Do not expose port 8765 to an
-  untrusted network without putting it behind your own authenticated proxy.
+- In the Home Assistant app, port 8765 is published on every interface of the
+  Home Assistant host, because Home Assistant has no loopback-only option, and
+  reads need no login. Keep that host on a trusted network, or clear the port
+  on the app's Configuration tab. Leave `api_token` empty unless you want to
+  apply fixes from the dashboard.
+- Outside Home Assistant, bind the daemon to `127.0.0.1` (the default). Do not
+  expose port 8765 to an untrusted network without putting it behind your own
+  authenticated proxy.
 - CORS is pinned to configured origins; a wildcard is never allowed.
 - Use a dedicated, revocable controller API key rather than an admin password
   where your controller supports it.

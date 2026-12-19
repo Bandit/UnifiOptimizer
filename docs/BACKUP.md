@@ -6,6 +6,14 @@ SLE minute, and applied change. Backing it up is one command, and restoring is a
 file copy. Nothing else needs backing up except `data/secrets.env` (your
 credentials) and `data/config.yaml` (your settings), and those you already have.
 
+## In the Home Assistant app
+
+The database, credentials and settings all live in the app's private data
+folder, and Home Assistant backups include it: a full backup, or a partial one
+with UnifiOptimizer ticked under apps. The app stops for the minute the backup
+takes, so the database is copied consistently. Restoring that backup restores
+the app's history with it. The rest of this page is for running outside Home Assistant.
+
 ## Back up while the daemon is running
 
 Do not just `cp` the database while the daemon is writing to it — WAL mode means a

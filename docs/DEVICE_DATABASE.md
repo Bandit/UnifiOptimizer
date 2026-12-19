@@ -6,8 +6,9 @@ The WiFi device capability database (`wifi_device_capabilities.json`) defines wh
 
 ## Location
 
-A baseline copy ships inside the package, so every install — wheel, container, or
-source checkout — has a working database with nothing to set up:
+A baseline copy ships inside the package, so every install — the Home Assistant
+app, a container, or a source checkout — has a working database with nothing to
+set up:
 
 ```
 netadmin/data/wifi_device_capabilities.json
@@ -37,8 +38,9 @@ With no `kb_path` set, the loader takes the first of 2 and 3 that exists. On a
 successful load the daemon logs one line naming the file and which tier it came
 from — the quickest way to confirm your copy is the one being read.
 
-Because your copy lives in the data directory, `pip install --upgrade` never
-touches it. Copy the packaged file to start from the shipped baseline:
+Because your copy lives in the data directory, upgrades never touch it. The Home
+Assistant app does not expose its data directory yet, so overriding the database
+is currently for installs outside Home Assistant. Copy the packaged file to start from the shipped baseline:
 
 ```bash
 mkdir -p data && cp "$(python -c 'import netadmin.detect.device_kb as k; print(k.PACKAGED_KB_PATH)')" data/

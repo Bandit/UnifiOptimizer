@@ -14,6 +14,7 @@ import {
   Server,
   ShieldCheck,
 } from 'lucide-react';
+import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import {
   connectController,
@@ -305,13 +306,7 @@ export function SetupFlow({
       <div className="w-full max-w-[460px] flex flex-col">
         {/* Brand mark + step indicator */}
         <div className="flex items-center justify-between gap-4 mb-5">
-          <span
-            aria-hidden
-            className="inline-flex items-center justify-center w-9 h-9 rounded-control t-label shrink-0"
-            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-          >
-            UO
-          </span>
+          <BrandMark className="w-9 h-9 shrink-0" />
           <span className="t-caption tnum" style={{ color: 'var(--fg-subtle)' }}>
             {step === 'connect' ? 'Step 1 of 2' : 'Connected'}
           </span>

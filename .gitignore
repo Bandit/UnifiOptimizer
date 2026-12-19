@@ -190,3 +190,6 @@ deploy/artifacts/
 
 # local PII denylist (owner real names — never public)
 .pii_denylist
+
+# The release wheel copied into the app build context (addon/Dockerfile).
+addon/*.whl

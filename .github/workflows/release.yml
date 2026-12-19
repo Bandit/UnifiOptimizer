@@ -1,22 +1,35 @@
 name: Release
 
-# Build the wheel WITH the web UI bundled inside it, then publish it as a GitHub
-# release of this repository on a version tag. The project is published here,
-# not on PyPI: the daemon's update check reads this repository's latest release
-# and the pip self-upgrade downloads its wheel (netadmin/upgrade/source.py).
+# On a version tag: build the wheel WITH the web UI bundled inside it, build the
+# Home Assistant app image from that wheel for each architecture and push it to
+# ghcr.io, then publish a GitHub release with the wheel. On a pull request: the
+# same builds without pushing or publishing, so a change that breaks the app
+# image fails the PR instead of a release.
 #
-# To release: bump the version on main as usual, then push a matching tag:
-#   git tag v0.9.3 <release commit> && git push origin v0.9.3
-# The build refuses a tag that does not match pyproject.toml's version.
+# The project is published here, not on PyPI. The Supervisor pulls the app image
+# named by addon/config.yaml's `image`, tagged with its `version`; the daemon's
+# update check reads this repository's latest release (netadmin/upgrade/source.py).
 #
-# ONE-TIME SETUP: a fork starts with workflows switched off. Open the
-# repository's Actions tab once and enable them. Nothing else is needed; the
-# release is created with the workflow's own GITHUB_TOKEN.
+# To release (docs/HOME_ASSISTANT_APP.md): merge the release PR, then push a
+# matching tag right away, since Home Assistant offers the update as soon as
+# main carries the new version:
+#   git tag -a v0.9.4 <merge commit> -m 0.9.4 && git push origin v0.9.4
+# The build refuses a tag that does not match the package and app versions.
+#
+# ONE-TIME SETUP: a fork starts with workflows switched off; open the Actions tab
+# once and enable them. After the first image push, make both ghcr.io packages
+# (unifioptimizer-amd64, unifioptimizer-aarch64) public under the profile's
+# Packages tab, or Home Assistant cannot pull them; the image job checks this.
 
 on:
   push:
     tags:
       - "v*"
+  pull_request:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -43,12 +56,14 @@ jobs:
       - name: Build and bundle the web UI
         run: python tools/build_web.py
 
-      - name: Check the tag matches the package version
+      - name: Check the tag matches the package and app versions
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -euo pipefail
           version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${version}"
+          app="$(sed -n 's/^version: "\(.*\)"$/\1/p' addon/config.yaml)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ] || [ "${app}" != "${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME}, pyproject.toml ${version} and addon/config.yaml ${app} must agree"
             exit 1
           fi
 
@@ -74,9 +89,99 @@ jobs:
           name: dist
           path: dist/
 
+  image:
+    name: App image (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write # push the image to ghcr.io
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Native runners, so neither build runs under emulation.
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Work out the base, version and image name
+        run: |
+          set -euo pipefail
+          base="$(awk -v a="${ARCH}:" '$1 == a { print $2 }' addon/build.yaml)"
+          version="$(sed -n 's/^version: "\(.*\)"$/\1/p' addon/config.yaml)"
+          image="$(sed -n 's/^image: //p' addon/config.yaml)"
+          image="${image/\{arch\}/${ARCH}}"
+          for v in base version image; do
+            [ -n "${!v}" ] || { echo "::error::could not read ${v} for ${ARCH} from addon/"; exit 1; }
+          done
+          {
+            echo "BUILD_FROM=${base}"
+            echo "VERSION=${version}"
+            echo "IMAGE=${image}:${version}"
+          } >> "$GITHUB_ENV"
+          echo "building ${image}:${version} from ${base}"
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          cp dist/*.whl addon/
+          docker build --pull \
+            --build-arg BUILD_FROM="${BUILD_FROM}" \
+            --label io.hass.name=UnifiOptimizer \
+            --label io.hass.type=addon \
+            --label io.hass.arch="${ARCH}" \
+            --label io.hass.version="${VERSION}" \
+            --label org.opencontainers.image.title=UnifiOptimizer \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.version="${VERSION}" \
+            --label org.opencontainers.image.licenses=MIT \
+            -t "${IMAGE}" addon/
+
+      - name: Check the image carries this version and its app modules
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm --entrypoint python3 "${IMAGE}" -c \
+            'import netadmin.addon_options, netadmin.server.main; from importlib.metadata import version; print(version("unifioptimizer"))')"
+          [ "${got}" = "${VERSION}" ] || { echo "::error::image has unifioptimizer ${got}, expected ${VERSION}"; exit 1; }
+          docker run --rm --entrypoint sh "${IMAGE}" -c 'test -x /run.sh && command -v bashio >/dev/null'
+          echo "ok: ${IMAGE} has unifioptimizer ${got}"
+
+      - name: Push to ghcr.io
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}"
+          docker logout ghcr.io
+
+      - name: Check Home Assistant can pull it without credentials
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          if ! docker manifest inspect "${IMAGE}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE} was pushed but cannot be pulled anonymously. Make the package public (GitHub profile -> Packages -> ${IMAGE%%:*} -> Package settings -> Change visibility), then re-run this job."
+            exit 1
+          fi
+          echo "ok: ${IMAGE} is public"
+
   publish:
     name: Publish the GitHub release
-    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets

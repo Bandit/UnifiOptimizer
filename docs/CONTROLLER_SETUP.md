@@ -6,6 +6,13 @@ that credential is an API key you create in a few clicks. On an older or
 self-hosted controller it is a local admin account. This page covers both, plus
 the one command that tells you which case you are in.
 
+**In the Home Assistant app** you do not need a command line: the first-run
+screen reads your console, asks for an API key or, on an older controller, an
+admin account, and saves it in the app's storage. Use
+[Creating an API key](#creating-an-api-key-unifi-os-consoles) below to make the
+key. The rest of this page also applies when running outside Home Assistant,
+where the credential goes in `data/secrets.env`.
+
 ## Start here: let the tool find the path for you
 
 Ubiquiti moves the API-key screen between firmware versions, and the exact menu

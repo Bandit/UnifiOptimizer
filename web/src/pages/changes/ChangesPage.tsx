@@ -311,20 +311,26 @@ export default function ChangesPage() {
   const hasActiveFilters = !!deviceFilter || !!statusFilter || timeFilter !== 'all';
 
   // Deep link from a lifecycle-trail "change #N": expand that row (and its
-  // group, if it's part of one) and bring it into view once.
-  useEffect(() => {
-    if (linkedId == null || scrolledToLinked.current) return;
-    const group = groups.find((g) => g.items.some((c) => c.id === linkedId));
-    if (!group) return;
+  // group, if it's part of one) once, then bring it into view. The expansion
+  // happens while rendering, as soon as the linked change has loaded, rather
+  // than in an effect, which would render the collapsed list first.
+  const [expandedFor, setExpandedFor] = useState<number | null>(null);
+  const linkedGroup =
+    linkedId == null ? undefined : groups.find((g) => g.items.some((c) => c.id === linkedId));
+  if (linkedId != null && linkedGroup && expandedFor !== linkedId) {
+    setExpandedFor(linkedId);
     setExpanded((prev) => {
       const next = new Set(prev);
       next.add(linkedId);
-      if (group.items.length > 1) next.add(group.key);
+      if (linkedGroup.items.length > 1) next.add(linkedGroup.key);
       return next;
     });
+  }
+  useEffect(() => {
+    if (expandedFor == null || scrolledToLinked.current) return;
     linkedRowRef.current?.scrollIntoView({ block: 'center' });
     scrolledToLinked.current = true;
-  }, [linkedId, groups]);
+  }, [expandedFor]);
 
   function toggle(key: number | string) {
     setExpanded((prev) => {

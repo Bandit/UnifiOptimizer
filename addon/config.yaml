@@ -1,24 +1,30 @@
-# Home Assistant add-on manifest for UnifiOptimizer.
+# Home Assistant app manifest for UnifiOptimizer (Home Assistant called apps
+# "add-ons" until 2026.2; the manifest format is unchanged).
 #
-# Installed by adding this GitHub repository as an add-on repository in Home
-# Assistant (Settings -> Add-ons -> Add-on store -> three dots -> Repositories).
+# Installed by adding this GitHub repository as an app repository in Home
+# Assistant (Settings -> Apps -> Install app -> menu -> Repositories).
 # The repository-level manifest is repository.yaml at the repo root; this file
-# describes the one add-on it contains. Full setup: docs/CONTAINER.md.
+# describes the one app it contains. How it is built and released:
+# docs/HOME_ASSISTANT_APP.md.
 #
 # `version` is kept in lockstep with pyproject.toml [project].version and with
-# NETADMIN_VERSION in Dockerfile, which builds the package from this fork at a
-# pinned commit and fails if that package's version differs. A test enforces
-# all three agree. Because the version only moves with a release, pick up a
-# change to an installed add-on with Rebuild, not Update.
+# NETADMIN_VERSION in Dockerfile; a test enforces all three agree. It is also
+# the tag of the prebuilt image below, so it must only move in a release: the
+# Supervisor offers the update as soon as main carries the new version, and the
+# Release workflow pushes that version's image when the release is tagged.
 name: UnifiOptimizer
-version: "0.9.3"
+version: "0.9.4"
 slug: unifioptimizer
 description: Keeps the UniFi history your controller throws away and turns it into tracked, root-caused issues.
 url: https://github.com/Bandit/UnifiOptimizer
-# No `image:` key, on purpose: with it absent the Supervisor builds the add-on
-# locally from ./Dockerfile (no registry image is published). It must be
-# omitted, not set to null -- the Supervisor validates `image` as a non-empty
-# string and silently drops the whole add-on from the store if it is null.
+# Prebuilt per architecture by the Release workflow and pulled, tagged with
+# `version`; the Supervisor substitutes {arch}. With this key set the
+# Supervisor never builds ./Dockerfile itself, which on a Raspberry Pi-class
+# machine took a long time. The packages on ghcr.io must be public, or the pull
+# fails without credentials. Never set this to null: the Supervisor validates
+# `image` as a non-empty string and silently drops the whole app from the store
+# if it is null.
+image: ghcr.io/bandit/unifioptimizer-{arch}
 
 arch:
   - amd64
@@ -40,7 +46,7 @@ boot: auto
 # against the Home Assistant root instead of the add-on, so assets, API calls,
 # and the WebSocket would all 404. Turning ingress on before the SPA learns a
 # runtime base path would ship a blank page, so the port is the honest surface
-# for now. Tracked as a follow-up in docs/CONTAINER.md.
+# for now. Tracked as a follow-up in docs/HOME_ASSISTANT_APP.md.
 ingress: false
 panel_icon: mdi:wifi-cog
 
@@ -66,6 +72,18 @@ ports_description:
 # media, or share directories.
 map: []
 
+# Stop the app while Home Assistant takes a backup. The SQLite store runs in WAL
+# mode and is written every few seconds, so copying /data while the daemon runs
+# can capture the database and its write-ahead log at different moments. A cold
+# backup costs a minute or so of polling, which the store records as a gap.
+backup: cold
+
+# Ask for the Supervisor's MQTT service (the Mosquitto broker app) without
+# requiring it. When `mqtt_discovery` is on, run.sh reads the broker's host and
+# credentials from the Supervisor, so there is nothing to type.
+services:
+  - mqtt:want
+
 # Credentials are entered in the first-run web setup and written to
 # /data/secrets.env by the daemon itself. The options below are the few knobs
 # worth having in the add-on UI; leaving them empty is a supported state.
@@ -76,6 +94,8 @@ options:
   controller_host: ""
   controller_api_key: ""
   gateway_ip: ""
+  mqtt_discovery: false
+  alerts: []
 schema:
   log_level: list(debug|info|warning|error)
   api_token: password?
@@ -83,8 +103,25 @@ schema:
   controller_host: str?
   controller_api_key: password?
   # Your router's LAN IPv4 address (e.g. 192.168.1.1), the target of the DNS
-  # and round-trip probes. Needed because the app (as of 0.9.3) never records a
+  # and round-trip probes. Needed because the app (as of 0.9.4) never records a
   # UniFi gateway's own IP, so the probes' auto-discovery finds no address and they idle
   # (probe.dns / probe.gw_rtt show "never"). Empty keeps auto-discovery; the
   # pattern must accept "" because that is the shipped default above.
   gateway_ip: match(^((\d{1,3}\.){3}\d{1,3})?$)?
+  # Your internet plan's rate, which arms the WAN saturation and bufferbloat
+  # detectors; unset, they abstain. Not listed under options above so they
+  # start unset (Home Assistant shows them under unused optional options).
+  wan_plan_down_mbps: float(0.1,)?
+  wan_plan_up_mbps: float(0.1,)?
+  # Publish health, issue counts and active P1/P2 issues as Home Assistant
+  # entities over MQTT discovery, through the Supervisor's MQTT service.
+  mqtt_discovery: bool
+  # Outbound alert channels. The url is the credential (a webhook URL lets
+  # anyone holding it post), hence `password`. netadmin/addon_options.py turns
+  # this list into the ALERTS__* / ALERT_URLS__* variables the settings read.
+  alerts:
+    - name: match(^[a-z0-9_]{1,64}$)
+      type: list(discord|slack|ntfy|webhook)
+      url: password
+      token: password?
+      min_severity: list(p1|p2|p3)?

@@ -162,8 +162,42 @@ def test_daemon_dockerfile_installs_the_mcp_extra():
 
 
 def test_addon_skeleton_is_complete():
-    for path in (ADDON_CONFIG, ADDON_BUILD, ADDON_DOCKERFILE, ADDON_RUN, ADDON_DIR / "DOCS.md"):
+    for path in (
+        ADDON_CONFIG,
+        ADDON_BUILD,
+        ADDON_DOCKERFILE,
+        ADDON_RUN,
+        ADDON_DIR / "DOCS.md",
+        ADDON_DIR / "CHANGELOG.md",
+    ):
         assert path.is_file(), f"missing add-on file: {path.relative_to(REPO_ROOT)}"
+
+
+def _png_size(path):
+    header = path.read_bytes()[:24]
+    assert header[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG"
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def test_addon_has_a_card_icon_and_a_logo():
+    """Without icon.png the app card shows a generic puzzle piece. The icon
+    must be square; the logo is the wide image on the Info tab."""
+    width, height = _png_size(ADDON_DIR / "icon.png")
+    assert width == height >= 128
+    width, height = _png_size(ADDON_DIR / "logo.png")
+    assert width > height
+    # Both are rendered from sources in the repo by a script, so they can be
+    # re-made.
+    assert (REPO_ROOT / "docs" / "img" / "logo-source.png").is_file()
+    assert (REPO_ROOT / "docs" / "img" / "logo-mono-full.svg").is_file()
+    exported = REPO_ROOT / "docs" / "img" / "logo-mono-full@2x.png"
+    assert (
+        ADDON_DIR / "logo.png"
+    ).read_bytes() == exported.read_bytes(), (
+        "addon/logo.png is not the current 2x export; run tools/render_app_images.sh"
+    )
+    script = REPO_ROOT / "tools" / "render_app_images.sh"
+    assert script.stat().st_mode & 0o111, "render_app_images.sh must be executable"
 
 
 def test_addon_repository_manifest_present():
@@ -244,11 +278,11 @@ def test_addon_config_has_gateway_ip_option(addon):
     schema = addon["schema"]["gateway_ip"]
     assert schema.startswith("match(") and schema.endswith(")?")
     pattern = re.compile(schema[len("match(") : -len(")?")])
-    assert pattern.fullmatch("192.168.8.1")
+    assert pattern.fullmatch("198.51.100.1")
     # The shipped default is "", and Supervisor validates it against this
     # pattern too: rejecting it would make the add-on's own defaults invalid.
     assert pattern.fullmatch(addon["options"]["gateway_ip"])
-    for bad in ("router.local", "192.168.8", "192.168.8.1/24"):
+    for bad in ("router.local", "198.51.100", "198.51.100.1/24"):
         assert not pattern.fullmatch(bad), bad
 
 
@@ -263,54 +297,103 @@ def test_probe_gateway_ip_env_reaches_settings(monkeypatch):
     add-on option silently does nothing."""
     from netadmin.config import Settings
 
-    monkeypatch.setenv("PROBE__GATEWAY_IP", "192.168.8.1")
-    assert Settings(_env_file=None).probe.gateway_ip == "192.168.8.1"
+    monkeypatch.setenv("PROBE__GATEWAY_IP", "198.51.100.1")
+    assert Settings(_env_file=None).probe.gateway_ip == "198.51.100.1"
 
 
-def test_addon_dockerfile_builds_the_fork_at_a_pinned_commit():
-    """The add-on builds the package from one exact commit of the fork (the
-    dashboard ships inside the package, so fork fixes need a source build), and
-    the build must refuse anything but that commit."""
+def test_addon_pulls_a_prebuilt_image_instead_of_building(addon):
+    """With `image` set the Supervisor pulls instead of building on the Home
+    Assistant machine. It must be a per-arch template on ghcr.io (the Release
+    workflow pushes one image per arch, tagged with the version), never null:
+    a null `image` drops the app from the store."""
+    image = addon["image"]
+    assert isinstance(image, str)
+    assert image.startswith("ghcr.io/") and image.endswith("-{arch}")
+    # Registry paths must be lowercase, or the pull fails.
+    assert image == image.lower()
+
+
+def test_addon_dockerfile_installs_the_release_wheel():
+    """The image installs the release wheel (dashboard already bundled), built
+    once by the workflow, instead of fetching and building the source."""
     text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
     assert "ARG BUILD_FROM" in text and "FROM ${BUILD_FROM}" in text
-    assert "ARG UNIFIOPTIMIZER_REPO=https://github.com/Bandit/UnifiOptimizer.git" in text
-    assert re.search(r"^ARG UNIFIOPTIMIZER_COMMIT=[0-9a-f]{40}$", text, re.M)
-    assert '--depth 1 origin "${UNIFIOPTIMIZER_COMMIT}"' in text
-    assert 'test "$(git rev-parse HEAD)" = "${UNIFIOPTIMIZER_COMMIT}"' in text
-    # The dashboard is built and bundled where the package expects it, and the
-    # wheel is checked for it before it is installed.
-    assert "npm ci" in text and "cp -r dist ../netadmin/_webui" in text
+    assert len(re.findall(r"^FROM ", text, re.M)) == 1, "one stage: nothing is built in the image"
+    assert "COPY unifioptimizer-*.whl /tmp/wheels/" in text
+    # Exactly this version's wheel, checked for the dashboard, with [mcp] so
+    # /mcp works out of the box (docs/MCP_SERVER.md).
+    assert 'wheel="/tmp/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl"' in text
     assert '"netadmin/_webui/index.html" in names' in text
-    # The one wheel installed is the locally built one of exactly this version,
-    # with [mcp] so /mcp works out of the box (docs/MCP_SERVER.md).
-    assert 'wheel="/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl"' in text
-    assert '"/tmp/wheels/unifioptimizer-${NETADMIN_VERSION}-py3-none-any.whl[mcp]"' in text
+    assert '"${wheel}[mcp]"' in text
     # On musl a missing wheel would otherwise start a source build in an image
     # with no toolchain. Fail the build instead.
     assert "--only-binary=:all:" in text
     assert "NETADMIN_DATA_DIR=/data" in text
+    for tool in ("npm", "git ", "apk add", "UNIFIOPTIMIZER_COMMIT"):
+        assert tool not in text.split("ARG BUILD_FROM", 1)[1], tool
 
 
-def test_addon_final_image_carries_no_build_tooling():
-    """Node, git and the source tree stay in the build stages."""
-    text = ADDON_DOCKERFILE.read_text(encoding="utf-8")
-    final = text.rsplit("FROM ${BUILD_FROM}\n", 1)[1]
-    assert "npm" not in final and "git " not in final and "apk add" not in final
-    assert "COPY --from=wheel /wheels /tmp/wheels" in final
+def test_release_workflow_builds_and_publishes_the_app_image():
+    """The image the manifest names has to come from somewhere: the Release
+    workflow builds every declared arch, pushes only on a tag, and holds the
+    GitHub release back until the images are up."""
+    workflow = _load_yaml(REPO_ROOT / ".github" / "workflows" / "release.yml")
+    # PyYAML reads the bare `on:` key as True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert "pull_request" in triggers and triggers["push"]["tags"] == ["v*"]
+    jobs = workflow["jobs"]
+    image = jobs["image"]
+    assert image["needs"] == "build"
+    assert image["permissions"]["packages"] == "write"
+    archs = {entry["arch"] for entry in image["strategy"]["matrix"]["include"]}
+    addon = _load_yaml(ADDON_CONFIG)
+    assert archs == set(addon["arch"])
+    push = next(step for step in image["steps"] if step.get("name", "").startswith("Push"))
+    assert push["if"] == "startsWith(github.ref, 'refs/tags/')"
+    text = "\n".join(step.get("run", "") for step in image["steps"])
+    assert "addon/build.yaml" in text and "addon/config.yaml" in text
+    assert "io.hass.version" in text and "io.hass.arch" in text
+    assert set(jobs["publish"]["needs"]) == {"build", "image"}
+
+
+def test_addon_wheel_in_the_build_context_is_ignored():
+    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "addon/*.whl" in gitignore.splitlines()
+
+
+def test_addon_changelog_leads_with_this_version(addon):
+    """Home Assistant shows addon/CHANGELOG.md in the update dialog. It trims
+    the file to the entries between the installed and the new version only when
+    it finds `# <version>` for both, so headings must be bare versions, the
+    newest first, and the release being offered must have one."""
+    text = (ADDON_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert text.startswith("# Changelog\n")
+    headings = re.findall(r"^## (.+)$", text, re.M)
+    assert headings, "no version entries"
+    assert headings[0] == addon["version"], "the release being offered has no entry"
+    for heading in headings:
+        assert re.fullmatch(r"\d+\.\d+\.\d+", heading), f"not a bare version: {heading!r}"
+    as_tuples = [tuple(map(int, h.split("."))) for h in headings]
+    assert as_tuples == sorted(as_tuples, reverse=True), "newest first"
+    # Every app release is a project release too.
+    project = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    for heading in headings:
+        assert f"## [{heading}]" in project, heading
 
 
 def test_addon_build_covers_every_declared_arch(addon):
     build = _load_yaml(ADDON_BUILD)
     assert set(build["build_from"]) == set(addon["arch"]), (
-        "config.yaml `arch` and build.yaml `build_from` disagree; the Home "
-        "Assistant builder has no base image for the difference"
+        "config.yaml `arch` and build.yaml `build_from` disagree; the Release "
+        "workflow has no base image for the difference"
     )
     for base in build["build_from"].values():
         assert base.startswith("ghcr.io/home-assistant/")
 
 
 def test_addon_version_matches_the_package_version(addon):
-    """The add-on installs one exact wheel, so these three must not drift."""
+    """The app installs one exact wheel and its image is tagged with the
+    version, so these three must not drift."""
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package_version = next(
         line.split("=", 1)[1].strip().strip('"')
@@ -328,3 +411,54 @@ def test_addon_config_carries_no_secret_defaults(addon):
     for key in ("api_token", "controller_api_key"):
         assert addon["options"][key] == ""
         assert addon["schema"][key] == "password?"
+
+
+def test_addon_offers_the_structured_options(addon):
+    """MQTT discovery and alerts start off; the WAN plan rates start unset (in
+    the schema only), so the detectors that need them abstain by default."""
+    assert addon["options"]["mqtt_discovery"] is False
+    assert addon["options"]["alerts"] == []
+    assert "wan_plan_down_mbps" not in addon["options"]
+    assert "wan_plan_up_mbps" not in addon["options"]
+    schema = addon["schema"]
+    assert schema["mqtt_discovery"] == "bool"
+    assert schema["wan_plan_down_mbps"].endswith("?")
+    assert schema["wan_plan_up_mbps"].endswith("?")
+    (channel,) = schema["alerts"]
+    assert set(channel) == {"name", "type", "url", "token", "min_severity"}
+    # A webhook URL is a credential: masked in the UI like the tokens.
+    assert channel["url"] == "password"
+    assert channel["token"] == "password?"
+
+
+def test_addon_channel_name_pattern_matches_the_settings_model(addon):
+    """A name the app accepts but the settings reject would crash the daemon."""
+    from netadmin.config import _ALERT_NAME_PATTERN
+
+    schema = addon["schema"]["alerts"][0]["name"]
+    pattern = re.compile(schema[len("match(") : -len(")")])
+    settings_pattern = re.compile(_ALERT_NAME_PATTERN)
+    for name in ("discord_ops", "ntfy", "a" * 64, "Phone", "two words", "a" * 65, ""):
+        assert bool(pattern.fullmatch(name)) == bool(
+            settings_pattern.fullmatch(name) and len(name) <= 64
+        ), name
+
+
+def test_addon_asks_for_the_supervisor_mqtt_service(addon):
+    assert "mqtt:want" in addon["services"]
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert "bashio::services.available 'mqtt'" in run
+    for name in ("HA_MQTT_HOST", "HA_MQTT_PORT", "HA_MQTT_USERNAME", "HA_MQTT_PASSWORD"):
+        assert name in run
+
+
+def test_addon_backups_are_cold(addon):
+    """A hot copy of a live WAL-mode SQLite store can be inconsistent."""
+    assert addon["backup"] == "cold"
+
+
+def test_addon_run_translates_structured_options_through_the_package():
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert 'app_env="$(python3 -m netadmin.addon_options /data/options.json)"' in run
+    assert 'eval "${app_env}"' in run
+    assert run.index('eval "${app_env}"') < run.index("exec netadmin daemon")

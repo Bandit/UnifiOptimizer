@@ -12,7 +12,7 @@ import type { InstallMethod, UpdateVariant } from '../../api/update';
  *   - container (macmini variant): `./deploy/update-macmini.sh`
  *   - container (compose variant, or unspecified): `git pull && docker compose
  *     up -d --build`
- *   - addon: Settings → Add-ons → UnifiOptimizer → Update (no host command —
+ *   - addon: Settings → Updates in Home Assistant (no host command —
  *     Supervisor owns the image)
  *   - source: `git pull && bash install.sh`
  *   - pip without self-upgrade support (a system-wide or VCS install): the
@@ -46,8 +46,8 @@ function contentFor(
           };
     case 'addon':
       return {
-        title: 'Update the add-on',
-        body: 'Home Assistant manages this install. Go to Settings → Add-ons → UnifiOptimizer → Update.',
+        title: 'Update the app',
+        body: 'Home Assistant manages this install. Update it from Settings → Updates in Home Assistant, or from the UnifiOptimizer app page.',
       };
     case 'source':
       return {

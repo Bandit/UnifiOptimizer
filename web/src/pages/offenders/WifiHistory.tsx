@@ -4,7 +4,8 @@ import { Card } from '../../components/ui/Card';
 import { DataTable, type Column } from '../../components/ui/DataTable';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { MetricTile } from '../../components/ui/MetricTile';
-import { RelativeTime, exactLocal } from '../../components/ui/RelativeTime';
+import { RelativeTime } from '../../components/ui/RelativeTime';
+import { exactLocal } from '../../components/ui/time';
 import { Skeleton } from '../../components/ui/Skeleton';
 import {
   getWifiHistory,

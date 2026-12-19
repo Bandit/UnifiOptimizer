@@ -19,7 +19,7 @@ export DB_PATH=/data/netadmin.db
 export NETADMIN_NO_BROWSER=1
 
 # Baked in, not detected: self-update (docs/ARCHITECTURE.md section 23) must
-# tell an add-on user "Settings -> Add-ons -> UnifiOptimizer -> Update", never
+# tell an app user to update from Home Assistant, never
 # a pip self-upgrade (there is no writable venv here to upgrade) or a bare
 # "container" host command (Home Assistant owns this container's lifecycle).
 export NETADMIN_INSTALL_METHOD=addon
@@ -64,13 +64,39 @@ fi
 
 # The DNS and round-trip probes' target (netadmin/config.py ProbeConfig, read
 # from the environment with "__" as the nesting delimiter). Auto-discovery from
-# the gateway entity never yields an address (as of 0.9.3) -- the gateway's own
+# the gateway entity never yields an address (as of 0.9.4) -- the gateway's own
 # IP is not recorded -- so without this the gateway probes never run. The DNS probe
 # uses the same address as its resolver unless probe.gateway_resolver is set.
 if bashio::config.has_value 'gateway_ip'; then
   PROBE__GATEWAY_IP="$(bashio::config 'gateway_ip')"
   export PROBE__GATEWAY_IP
 fi
+
+# MQTT discovery uses the broker the Supervisor already knows about (the
+# Mosquitto broker app), so the user types no host or credentials.
+# `bashio::config.true` and `bashio::services.available` both return non-zero
+# rather than failing when the answer is no, and both sit inside an `if`, so
+# `set -e` leaves them alone.
+if bashio::config.true 'mqtt_discovery'; then
+  if bashio::services.available 'mqtt'; then
+    HA_MQTT_HOST="$(bashio::services 'mqtt' 'host')"
+    HA_MQTT_PORT="$(bashio::services 'mqtt' 'port')"
+    HA_MQTT_USERNAME="$(bashio::services 'mqtt' 'username')"
+    HA_MQTT_PASSWORD="$(bashio::services 'mqtt' 'password')"
+    export HA_MQTT_HOST HA_MQTT_PORT HA_MQTT_USERNAME HA_MQTT_PASSWORD
+    bashio::log.info "MQTT discovery on, using the broker at ${HA_MQTT_HOST}:${HA_MQTT_PORT}"
+  else
+    bashio::log.warning "mqtt_discovery is on but Home Assistant has no MQTT broker; install the Mosquitto broker app. No entities will be published."
+  fi
+fi
+
+# The structured options (alert channels, the WAN plan rate, the MQTT discovery
+# switch) are translated by netadmin/addon_options.py, which reads options.json
+# itself and prints shell-quoted `export` lines. Captured in a variable first:
+# an assignment carries the command's exit status into `set -e`, where a bare
+# `eval "$(...)"` would swallow a failure.
+app_env="$(python3 -m netadmin.addon_options /data/options.json)"
+eval "${app_env}"
 
 bashio::log.info "Starting UnifiOptimizer, data directory ${NETADMIN_DATA_DIR}"
 

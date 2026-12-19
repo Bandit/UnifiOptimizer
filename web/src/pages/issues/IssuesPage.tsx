@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useRegisterFilter } from '../../layout/keyboard/filterFocusContext';
-import { useWsFrames } from '../../api/WsProvider';
+import { useWsFrames } from '../../api/wsContext';
 import { isSuppressedNow, issueDurationSeconds, severityRank } from '../shared/format';
 import { entityLabel, listIssues, type IssueRow } from '../shared/api';
 import { usePageAsync, useNowSeconds } from '../shared/hooks';

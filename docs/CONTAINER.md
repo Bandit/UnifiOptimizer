@@ -1,11 +1,13 @@
-# Running in a container
+# Running in Docker
 
-Two supported paths beyond `pip install`: Docker (Compose or plain `docker run`)
-and a Home Assistant add-on. Both run the same daemon as the pip install, with
-the same read-only controller access.
+UnifiOptimizer is built to run as a Home Assistant app (see the
+[README](../README.md#install-in-home-assistant)). This page is for running the
+same daemon in Docker instead, with Compose or plain `docker run`, on a host
+without Home Assistant. The app's own build is described in
+[`HOME_ASSISTANT_APP.md`](HOME_ASSISTANT_APP.md).
 
-No image is published to a registry yet, so both paths build locally. The
-Compose build takes about ten seconds on a warm Docker cache.
+No image is published to a registry, so both paths build locally. The Compose
+build takes about ten seconds on a warm Docker cache.
 
 ---
 
@@ -122,99 +124,16 @@ docker run -d --name unifioptimizer --restart unless-stopped \
 The same three rules apply: loopback-only publish, named volume,
 `NETADMIN_DATA_DIR` pinned. `docker logs -f unifioptimizer` follows the log.
 
-For a multi-architecture build, `./deploy/build-multiarch.sh` builds arm64 and
-amd64 from the same Dockerfile and verifies both manifests are present.
-
 ---
 
-## Home Assistant add-on
+## Building for other architectures and hosts
 
-The add-on lives in `addon/`. `repository.yaml` at the repository root is what
-makes the GitHub URL usable as an add-on repository.
+`./deploy/build-multiarch.sh` builds arm64 and amd64 from the same Dockerfile to
+a local OCI tarball, prints the manifest list to prove both are present, and
+pushes nothing. Set `SMOKE=1` to also load the host-native arch and run an
+import test. The image has no arch-specific binaries, so the same Dockerfile
+also builds with Apple's `container` CLI on Apple Silicon.
 
-1. Settings, Add-ons, Add-on store.
-2. Three-dot menu, Repositories, add `https://github.com/Bandit/UnifiOptimizer`.
-3. Install UnifiOptimizer, then open its Configuration tab and set a host port
-   for `8765/tcp`.
-4. Start it and open `http://<home-assistant-host>:<port>/`.
-
-`addon/DOCS.md` is the user-facing page the add-on store renders, including the
-options table.
-
-### How it is built
-
-`addon/Dockerfile` builds the package from this repository at one pinned commit
-(`UNIFIOPTIMIZER_COMMIT`), because the Home Assistant builder only hands the
-build the `addon/` directory. It fetches that commit with git and fails unless
-HEAD is exactly it, builds the dashboard and the wheel in throwaway stages, and
-installs only the wheel, so neither Node nor git nor the source tree reaches the
-image. A commit cannot name itself, so the pin always points at an earlier
-commit on `main` and is bumped after each release. The wheel's version,
-`addon/config.yaml`'s `version`, and `pyproject.toml`'s `version` are held
-equal by `tests/netadmin/test_container_packaging.py`.
-
-`addon/build.yaml` maps each architecture to a Home Assistant Python base image.
-Those are Alpine, so every wheel has to be musllinux. All eleven runtime
-dependencies publish musllinux wheels for x86_64 and aarch64, including the
-compiled ones (`pydantic-core`, `uvloop`, `httptools`, `watchfiles`), and the
-`--only-binary=:all:` flag in the Dockerfile makes a missing wheel fail the
-build loudly instead of starting a source compile the image has no toolchain
-for. Re-run a real build before bumping a base image tag.
-
-`addon/run.sh` reads `/data/options.json` through bashio and execs the daemon.
-It reads every option behind a `bashio::config.has_value` guard so that an unset
-option, or a Supervisor API that is briefly unreachable, falls back to the
-default instead of killing the add-on at startup.
-
-### Why no port by default
-
-Home Assistant publishes a mapped add-on port on every interface and offers no
-loopback-only option. Since GET reads are open by design once configured,
-`config.yaml` declares `8765/tcp: null`, so nothing is reachable until you
-choose a port. Setting `api_token` and `mcp_token` in the Configuration tab
-gates mutations and `/mcp` respectively, but neither changes this default:
-opening the port is still the decision that exposes reads.
-
-### Why no ingress
-
-Ingress would be the better answer, and it does not work yet. Home Assistant
-serves an add-on under `/api/hassio_ingress/<token>/` and strips that prefix
-before proxying. The dashboard is a Vite SPA built with the default base of `/`,
-and its API client requests absolute `/api/...` and `/ws` paths
-(`web/src/api/client.ts`, `web/src/api/useWebSocket.ts`). Under an ingress prefix
-the browser resolves those against the Home Assistant root instead of the
-add-on, so assets, API calls, and the WebSocket all miss.
-
-Fixing it is a frontend change, not an add-on change: the SPA needs a runtime
-base path, `vite.config.ts` needs a matching `base`, and the API client and
-WebSocket URL builder need to prepend it. Until that lands, the port is the
-honest surface, and `ingress: false` is a statement of fact rather than a
-default nobody revisited.
-
-### Testing the add-on image locally
-
-The Home Assistant builder normally supplies `BUILD_FROM`. To build it by hand,
-pass one from `addon/build.yaml`:
-
-```bash
-docker build -t unifioptimizer-addon:test \
-  --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19 \
-  addon/
-```
-
-Running it outside Home Assistant works, with bashio logging one error about not
-reaching the Supervisor API before falling back to defaults:
-
-```bash
-mkdir -p /tmp/addon-data
-echo '{"log_level":"info"}' > /tmp/addon-data/options.json
-docker run --rm -v /tmp/addon-data:/data -p 127.0.0.1:8765:8765 unifioptimizer-addon:test
-```
-
----
-
-## What none of this changes
-
-Installing the release wheel still works exactly as before, and the release
-workflow that publishes it is untouched. The container paths are
-additions, not a replacement.
+Whichever way you build it, the image holds no secrets: credentials and the
+SQLite store live on the mounted data volume, and `.dockerignore` keeps
+`secrets.env` and the database out of every layer.

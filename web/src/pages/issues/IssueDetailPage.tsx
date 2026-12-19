@@ -8,7 +8,7 @@ import { StatePill } from '../../components/ui/StatePill';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { RelativeTime } from '../../components/ui/RelativeTime';
-import { useWsFrames } from '../../api/WsProvider';
+import { useWsFrames } from '../../api/wsContext';
 import { EntityLink } from '../shared/EntityLink';
 import {
   clearProgressLabel,
