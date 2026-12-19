@@ -79,6 +79,10 @@ _EVENT_ENDPOINTS: tuple[str, ...] = ("stat/event", "list/event")
 # ``list/event`` 400, ``system-log/all`` 200 to an API key). See .system_log.
 _SYSTEM_LOG = system_log.SYSTEM_LOG_ENDPOINT
 
+# How far back the first WiFi connectivity read of a session reaches (the local
+# retention); later reads use the catch-up window. Ids dedupe the overlap.
+CONNECTIVITY_BACKFILL_HOURS = 30 * 24
+
 # HTTP statuses that mean "this console has no v2 system-log" (an older or
 # self-hosted controller): fall through to disabled, never fail the cycle.
 _V2_ABSENT_STATUS: tuple[str, ...] = (" -> 400", " -> 404", " -> 405")
@@ -139,6 +143,10 @@ class Endpoints:
         # Sticky "this console has no wifi-connectivity search" latch; see
         # :meth:`_page_connectivity_failures`. Reset on process restart.
         self._connectivity_disabled: bool = False
+        # The first successful read each session reaches back over the whole
+        # retention: the system-log cursor it rides on is already caught up, so
+        # failures from before this feature (or a restart) would never be read.
+        self._connectivity_backfilled: bool = False
         # Sticky "this console has no usable alarm read route" latch; see
         # :meth:`list_alarm`. Reset on process restart, which re-probes.
         self._alarm_disabled: bool = False
@@ -294,6 +302,8 @@ class Endpoints:
         """
         if self._connectivity_disabled:
             return []
+        if not self._connectivity_backfilled:
+            hours = max(int(hours), CONNECTIVITY_BACKFILL_HOURS)
         now_ms = int(time.time() * 1000)
         start_ms = now_ms - int(hours) * 3600 * 1000
         events: list[Event] = []
@@ -323,6 +333,7 @@ class Endpoints:
             else:
                 logger.warning("WiFi connectivity events read failed this cycle: %s", exc)
             return []
+        self._connectivity_backfilled = True
         return events
 
     async def _page_events(

@@ -347,7 +347,8 @@ async def test_v2_event_read_adds_failed_connections_from_the_connectivity_searc
 
     body = json.loads(conn.calls.last.request.content)
     assert body["eventTypes"] == ["FAILED_CONNECTION", "FAILED_ROAMING"]
-    assert body["timestampTo"] - body["timestampFrom"] == 24 * 3600 * 1000
+    # The session's first read backfills the retention (see the backfill test).
+    assert body["timestampTo"] - body["timestampFrom"] == 30 * 24 * 3600 * 1000
     assert body["pageNumber"] == 0
     await client.aclose()
 
@@ -621,4 +622,19 @@ async def test_v2_system_log_stops_at_the_page_cap(monkeypatch):
     client, ep = await _v2_only_endpoints()
     assert len(await ep.stat_event()) == 2
     assert route.call_count == 2  # a runaway page count cannot spin forever
+    await client.aclose()
+
+
+@respx.mock
+async def test_v2_connectivity_first_read_backfills_the_retention_then_follows_the_window():
+    respx.post(SYSLOG_V2).mock(return_value=httpx.Response(200, json=_syslog_page()))
+    conn = respx.post(CONN_V2).mock(return_value=httpx.Response(200, json=_NO_FAILURES))
+    client, ep = await _v2_only_endpoints(connectivity=False)
+    await ep.stat_event(within_hours=1)
+    await ep.stat_event(within_hours=1)
+    spans = [
+        (lambda b: b["timestampTo"] - b["timestampFrom"])(json.loads(c.request.content))
+        for c in conn.calls
+    ]
+    assert spans == [30 * 24 * 3600 * 1000, 3600 * 1000]
     await client.aclose()
