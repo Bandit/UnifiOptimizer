@@ -6,6 +6,17 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The "2.4/5 GHz power imbalance" issue needs evidence, not just the two power
+  settings. It is raised only when dual-band clients keep dropping off that
+  2.4 GHz radio at weak signal (three or more drops at -75 dBm or weaker in 7
+  days). It holds back when a 2.4 GHz-only client drops off it weak too, since
+  turning 2.4 GHz down would cut that client off.
+- CI and release workflows use the Node 24 releases of the GitHub and Docker
+  actions, which clears GitHub's Node 20 deprecation warnings. The web UI now
+  builds on Node 24 in CI, the release workflow and the standalone Dockerfile.
+
 ### Fixed
 
 - Issues on a gateway's built-in Wi-Fi (a UDR, UX or Express) name the gateway, as
@@ -16,12 +27,6 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   were stored with no AP, so the gateway was missing from a client's timeline and
   from per-AP disconnect counts. Events already stored are linked on the next
   reconcile pass.
-
-### Changed
-
-- CI and release workflows use the Node 24 releases of the GitHub and Docker
-  actions, which clears GitHub's Node 20 deprecation warnings. The web UI now
-  builds on Node 24 in CI, the release workflow and the standalone Dockerfile.
 
 ## [0.9.4] — 2026-12-19
 
