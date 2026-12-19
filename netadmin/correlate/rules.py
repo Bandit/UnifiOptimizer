@@ -301,6 +301,7 @@ ROOT_PRIORITY_ORDER: tuple[str, ...] = (
     "wifi.min_rssi_misconfig",
     "wifi.channel_plan",
     "wifi.dfs_recurring",
+    "wifi.radio_refusing",
     "wifi.neighbor_density",
     "wifi.rogue_ap",
     # downstream / leaf symptoms

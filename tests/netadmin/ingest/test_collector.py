@@ -389,6 +389,7 @@ async def test_wlanconf_records_network_settings_as_dated_changes(repo):
             "security": "wpapsk",
             "fast_roaming_enabled": True,
             "minrate_ng_data_rate_kbps": 5500,
+            "roaming_assistant_6e_rssi": -88,
             "x_passphrase": "never-recorded",
             "some_unlisted_field": True,
         }
@@ -402,6 +403,7 @@ async def test_wlanconf_records_network_settings_as_dated_changes(repo):
         "security": "wpapsk",
         "fast_roaming_enabled": "True",
         "minrate_ng_data_rate_kbps": "5500",
+        "roaming_assistant_6e_rssi": "-88",
     }
 
     ep.wlans = [wlan.model_copy(update={"fast_roaming_enabled": False})]

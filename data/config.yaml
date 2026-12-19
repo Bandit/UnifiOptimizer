@@ -163,6 +163,12 @@ netadmin:
   #   wifi.airtime_saturation:
   #     degraded_pct: 50            # cu_total degraded floor (P2)
   #     critical_pct: 80            # cu_total critical floor (P1)
+  #   wifi.radio_refusing:          # a radio turning every client away
+  #     lookback_hours: 12          # how far back to look for joins and failures
+  #     min_failures_count: 3       # failed connections since the radio's last join
+  #     min_streak_s: 3600          # the refusals must have begun at least this long ago
+  #     min_clients_count: 2        # from at least this many clients
+  #     failure_rssi_min_dbm: -75   # weaker attempts are edge-of-cell, not counted
   #   wifi.rogue_ap:                # strong, persistent neighbor BSS (section 17)
   #     rssi_floor_dbm: -75         # ignore neighbors weaker than this at the AP
   #     adjacent_channel_distance: 4  # 2.4 GHz adjacent-channel overlap span

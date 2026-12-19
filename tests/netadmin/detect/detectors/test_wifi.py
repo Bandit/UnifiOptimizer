@@ -24,6 +24,7 @@ from netadmin.detect.detectors.wifi import (
     KEY_MIN_RSSI_MISCONFIG,
     KEY_NEIGHBOR_DENSITY,
     KEY_PINGPONG_ROAMER,
+    KEY_RADIO_REFUSING,
     KEY_ROAM_QUALITY,
     KEY_ROGUE_AP,
     KEY_STICKY_CLIENT,
@@ -38,6 +39,7 @@ from netadmin.detect.detectors.wifi import (
     MinRssiMisconfigDetector,
     NeighborDensityDetector,
     PingpongRoamerDetector,
+    RadioRefusingDetector,
     RoamQualityDetector,
     RogueApDetector,
     StickyClientDetector,
@@ -1081,6 +1083,196 @@ def test_dfs_unknown_on_half_covered_event_window(repo: Repository) -> None:
     for j in range(1, 9):
         _radar(repo, ap1, NOW - j * DAY)
     assert DfsRecurringDetector().evaluate(_ctx(repo)) is UNKNOWN
+
+
+# ====================================================================== #
+# wifi.radio_refusing
+# ====================================================================== #
+AP_A = "02:00:00:00:0a:01"
+AP_B = "02:00:00:00:0b:01"
+HOUR = 3600
+
+
+def _join(repo: Repository, client: int, ts: int, ap: str, band: str) -> None:
+    repo.record_event(
+        ts=ts, key="EVT_WU_Connected", entity_id=client, data={"ap": ap, "radio": band, "rssi": -55}
+    )
+
+
+def _refused(repo: Repository, client: int, ts: int, ap: str = AP_A, rssi: int = -60) -> None:
+    repo.record_event(
+        ts=ts,
+        key="EVT_WU_ConnectFailed",
+        entity_id=client,
+        data={"ap": ap, "radio": "na", "rssi": rssi, "status": "AUTHENTICATION_FAILURE"},
+    )
+
+
+def _refusing_site(repo: Repository) -> tuple[int, list[int]]:
+    """AP A's 5 GHz radio turned three clients away, twice each, over the last
+    few hours. The first client then joined AP B, so its credentials work. The
+    radio last had a client 20 hours ago."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A, name="Hallway")
+    ap_b = mk_ap(repo, AP_B, name="Office")
+    radio = mk_radio(repo, f"{AP_A}:na", ap_a, band="na", channel=149)
+    mk_radio(repo, f"{AP_B}:na", ap_b, band="na", channel=36)
+    clients = [mk_client(repo, f"02:00:00:00:0c:0{i}") for i in range(1, 4)]
+    for i, c in enumerate(clients):
+        _refused(repo, c, NOW - (6 - i) * HOUR)
+        _refused(repo, c, NOW - (3 - i) * HOUR + 60)
+    _join(repo, clients[0], NOW - 5 * HOUR, AP_B, "na")
+    repo.record_samples(
+        SampleReading(radio, "num_sta", NOW - h * HOUR, v)
+        for h, v in ((22, 3.0), (21, 2.0), (20, 1.0), (19, 0.0), (1, 0.0))
+    )
+    return radio, clients
+
+
+def test_radio_refusing_fires_when_a_radio_turns_everyone_away(repo: Repository) -> None:
+    radio, _ = _refusing_site(repo)
+    (f,) = RadioRefusingDetector().evaluate(_ctx(repo))
+    assert f.detector_key == KEY_RADIO_REFUSING
+    assert f.entity.entity_id == radio
+    assert f.severity is Severity.P2
+    assert f.title == "Hallway 5 GHz is refusing every connection"
+    ev = f.evidence
+    assert (ev["failed_connections"], ev["failing_clients"], ev["clients_ok_elsewhere"]) == (
+        6,
+        3,
+        1,
+    )
+    assert ev["refusing_for_s"] == 6 * HOUR
+    assert ev["empty_for_s"] == 20 * HOUR
+    assert ev["channel"] == 149
+    assert ev["top_failure"] == "AUTHENTICATION_FAILURE"
+    assert "credentials_work_elsewhere" in f.confounders_checked
+
+
+def test_radio_refusing_clears_once_one_client_gets_on(repo: Repository) -> None:
+    _, clients = _refusing_site(repo)
+    _join(repo, clients[1], NOW - HOUR, AP_A, "na")
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+
+
+def test_radio_refusing_counts_a_roam_onto_the_radio_as_a_join(repo: Repository) -> None:
+    _, clients = _refusing_site(repo)
+    repo.record_event(
+        ts=NOW - HOUR,
+        key="EVT_WU_Roam",
+        entity_id=clients[2],
+        data={"ap": AP_A, "radio": "na", "ap_from": AP_B},
+    )
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+
+
+def test_radio_refusing_counts_the_streak_since_the_last_good_join(repo: Repository) -> None:
+    """A join before the refusals began does not hide them: the streak starts after it."""
+    radio, clients = _refusing_site(repo)
+    _join(repo, clients[1], NOW - 7 * HOUR, AP_A, "na")
+    (f,) = RadioRefusingDetector().evaluate(_ctx(repo))
+    assert f.entity.entity_id == radio and f.evidence["failed_connections"] == 6
+
+
+def test_radio_refusing_waits_for_the_streak_to_last(repo: Repository) -> None:
+    """Refusals that began minutes ago may be a blip; an hour of them is not."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    clients = [mk_client(repo, f"02:00:00:00:0c:0{i}", ap_mac=AP_B) for i in range(1, 4)]
+    for i, c in enumerate(clients):
+        _refused(repo, c, NOW - (20 - i) * 60)
+        _refused(repo, c, NOW - (10 - i) * 60)
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+    later = _ctx(repo, now=NOW + HOUR)
+    seed_cov(repo, now=NOW + HOUR)
+    assert len(RadioRefusingDetector().evaluate(later)) == 1
+
+
+def test_radio_refusing_counts_a_client_already_on_another_ap(repo: Repository) -> None:
+    """A client that stayed on another AP all along logged no join, but its
+    association there shows its credentials work."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    stuck = mk_client(repo, "02:00:00:00:0c:01", ap_mac=AP_B)
+    other = mk_client(repo, "02:00:00:00:0c:02")
+    for h in (5, 4, 3, 2):
+        _refused(repo, stuck if h % 2 else other, NOW - h * HOUR)
+    (f,) = RadioRefusingDetector().evaluate(_ctx(repo))
+    assert f.evidence["clients_ok_elsewhere"] == 1
+
+
+def test_radio_refusing_fires_on_three_refusals_from_two_clients(repo: Repository) -> None:
+    """The smallest case seen in the field: a quiet radio, three refusals, then silence."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    door = mk_client(repo, "02:00:00:00:0c:01", ap_mac=AP_B)
+    tablet = mk_client(repo, "02:00:00:00:0c:02")
+    _refused(repo, door, NOW - 2 * HOUR)
+    _refused(repo, tablet, NOW - 2 * HOUR + 15)
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []  # two is not enough
+    _refused(repo, tablet, NOW - 2 * HOUR + 30)
+    (f,) = RadioRefusingDetector().evaluate(_ctx(repo))
+    assert (f.evidence["failed_connections"], f.evidence["failing_clients"]) == (3, 2)
+
+
+def test_radio_refusing_ignores_one_device_failing_on_its_own(repo: Repository) -> None:
+    """One client with a stale passphrase is that client's problem, not the radio's."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    c = mk_client(repo, "02:00:00:00:0c:01")
+    for h in range(1, 9):
+        _refused(repo, c, NOW - h * HOUR)
+    _join(repo, c, NOW - 30 * 60, AP_B, "ng")
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+
+
+def test_radio_refusing_needs_the_clients_to_get_on_somewhere_else(repo: Repository) -> None:
+    """Everyone failing everywhere is a passphrase or RADIUS problem, not this radio."""
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    for i in range(1, 4):
+        c = mk_client(repo, f"02:00:00:00:0c:0{i}")
+        _refused(repo, c, NOW - i * HOUR)
+        _refused(repo, c, NOW - i * HOUR - 600)
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+
+
+def test_radio_refusing_does_not_count_edge_of_cell_failures(repo: Repository) -> None:
+    seed_cov(repo)
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    clients = [mk_client(repo, f"02:00:00:00:0c:0{i}") for i in range(1, 4)]
+    for i, c in enumerate(clients):
+        _refused(repo, c, NOW - (i + 1) * HOUR, rssi=-84)
+        _refused(repo, c, NOW - (i + 2) * HOUR, rssi=-82)
+        _join(repo, c, NOW - 30 * 60, AP_B, "na")
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) == []
+
+
+def test_radio_refusing_ignores_failures_older_than_the_window(repo: Repository) -> None:
+    _, clients = _refusing_site(repo)
+    ctx = _ctx(repo, settings=_settings(KEY_RADIO_REFUSING, lookback_hours=2))
+    assert RadioRefusingDetector().evaluate(ctx) == []
+
+
+def test_radio_refusing_unknown_without_event_coverage(repo: Repository) -> None:
+    _seed_poll_only(repo)
+    repo.record_ingest_coverage(
+        kind="event_history",
+        scope="site",
+        interval="retained",
+        start_ts=NOW - 6 * HOUR,
+        end_ts=NOW,
+        status="complete",
+    )
+    ap_a = mk_ap(repo, AP_A)
+    mk_radio(repo, f"{AP_A}:na", ap_a, band="na")
+    assert RadioRefusingDetector().evaluate(_ctx(repo)) is UNKNOWN
 
 
 # ====================================================================== #

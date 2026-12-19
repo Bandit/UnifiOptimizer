@@ -675,6 +675,47 @@ _PLAYBOOKS: dict[str, Playbook] = {
         confounders="A one-off radar hit, not yet a pattern.",
         fix_guidance="Move that AP/radio to a non-DFS channel to stop the recurring CAC blackouts.",
     ),
+    "wifi.radio_refusing": Playbook(
+        signature="A refusal streak on one radio: since its last successful join (a connection "
+        "or a roam onto it), at least 3 failed connections at usable signal from at least 2 "
+        "clients, starting at least an hour ago, and at least one of those clients got on "
+        "another radio.",
+        confounders="A wrong passphrase or a client that cannot authenticate anywhere (ruled "
+        "out: the same clients got on elsewhere); edge-of-cell attempts (failures weaker than "
+        "-75 dBm are not counted); a brief hiccup (the first successful join ends the streak).",
+        fix_guidance="Restart the AP; re-provisioning alone may not clear it. If the radio still "
+        "refuses everyone, move it to another channel, then check the AP's firmware. Clients "
+        "will move back on their own once it accepts them.",
+        evidence_fields=(
+            EvidenceField("failed_connections", "Failed connections"),
+            EvidenceField("failing_clients", "Clients turned away"),
+            EvidenceField("clients_ok_elsewhere", "Of those, got on another radio"),
+            EvidenceField("refusing_for_s", "Refusing for", duration=True),
+            EvidenceField("empty_for_s", "No clients for", duration=True),
+            EvidenceField("top_failure", "Most common failure"),
+            EvidenceField("channel", "Channel"),
+        ),
+        confounder_notes={
+            "no_join_since": lambda ev: (
+                "No join since: not one client has connected or roamed onto this radio since "
+                f"the refusals began {_dur(ev.get('refusing_for_s'))} ago."
+            ),
+            "several_clients": lambda ev: (
+                f"Several clients: {_n(ev.get('failed_connections'))} failed connections came "
+                f"from {_n(ev.get('failing_clients'))} different clients, not one misconfigured "
+                "device."
+            ),
+            "credentials_work_elsewhere": lambda ev: (
+                f"Credentials work elsewhere: {_n(ev.get('clients_ok_elsewhere'))} of the clients "
+                "turned away got on another radio, so the passphrase is right and only this "
+                "radio rejects it."
+            ),
+            "usable_signal": lambda ev: (
+                "Usable signal: only failures at -75 dBm or stronger are counted, so these are "
+                "not attempts from the edge of coverage."
+            ),
+        },
+    ),
     "wifi.airtime_saturation": Playbook(
         signature="cu_total > 50% sustained (degraded) / > 80% (critical); self vs non-self "
         "utilization split for the fix path.",
@@ -1151,6 +1192,7 @@ def _default_entries() -> list[CatalogEntry]:
         MinRssiMisconfigDetector,
         NeighborDensityDetector,
         PingpongRoamerDetector,
+        RadioRefusingDetector,
         RoamQualityDetector,
         RogueApDetector,
         StickyClientDetector,
@@ -1307,6 +1349,11 @@ def _default_entries() -> list[CatalogEntry]:
             detector=DfsRecurringDetector(),
             severity_ceiling=Severity.P2,  # P3 recurring, P2 same-hour clustering
             title_template="Recurring DFS radar on {entity}",
+        ),
+        CatalogEntry(
+            detector=RadioRefusingDetector(),
+            severity_ceiling=Severity.P2,
+            title_template="{entity} is refusing connections",
         ),
         CatalogEntry(
             detector=AirtimeSaturationDetector(),

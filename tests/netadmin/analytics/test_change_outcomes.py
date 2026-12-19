@@ -122,6 +122,8 @@ def test_labels() -> None:
     assert value_label("tx_power_mode", "custom") == "Custom"
     assert value_label("tx_power_set", "20") == "20 dBm"
     assert value_label("width", "80") == "80 MHz"
+    assert value_label("roaming_assistant_6e_rssi", "-88") == "-88 dBm"
+    assert setting_label("roaming_assistant_6e_rssi") == "6 GHz roaming assistant level"
     assert value_label("fast_roaming_enabled", "True") == "on"
     assert value_label("minrate_ng_data_rate_kbps", "5500") == "5.5 Mbps"
     assert value_label("channel", None) == "unset"
