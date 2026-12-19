@@ -205,9 +205,9 @@ def test_web_sidebar_logo_is_the_current_design():
     context); it must not drift from the design in docs/img."""
     design = REPO_ROOT / "docs" / "img" / "Unifi-Optimizer-Logo.svg"
     copy = REPO_ROOT / "web" / "src" / "assets" / "logo-full.svg"
-    assert copy.read_bytes() == design.read_bytes(), (
-        "web/src/assets/logo-full.svg is out of date; copy docs/img/Unifi-Optimizer-Logo.svg"
-    )
+    assert (
+        copy.read_bytes() == design.read_bytes()
+    ), "web/src/assets/logo-full.svg is out of date; copy docs/img/Unifi-Optimizer-Logo.svg"
 
 
 def test_addon_repository_manifest_present():
