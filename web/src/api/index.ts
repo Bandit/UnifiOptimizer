@@ -2,7 +2,8 @@ export * from './types';
 export * from './client';
 export { useWebSocket } from './useWebSocket';
 export type { WsStatus } from './useWebSocket';
-export { WsProvider, useWsStatus, useWsFrames } from './WsProvider';
+export { WsProvider } from './WsProvider';
+export { useWsStatus, useWsFrames } from './wsContext';
 export {
   useAsync,
   useHealth,

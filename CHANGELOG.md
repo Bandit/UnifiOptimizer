@@ -21,11 +21,16 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
     bufferbloat detectors.
 - The app has an icon on its Home Assistant card and a logo on its Info tab,
   instead of the generic puzzle piece.
+- The new logo: the dashboard's favicon, sidebar, first-run and sign-in screens
+  show the mark instead of a "UO" badge, and the README opens with the full logo.
 - An app changelog, `addon/CHANGELOG.md`, which Home Assistant shows in the
   update dialog, trimmed to the releases since the installed version.
 
 ### Changed
 
+- The dashboard's code passes ESLint again: helpers that shared a file with a
+  component moved to their own files, and the Changes page expands a
+  deep-linked change while rendering instead of in an effect.
 - The Home Assistant app installs and updates from a prebuilt image,
   `ghcr.io/bandit/unifioptimizer-{arch}`, instead of building on the Home
   Assistant machine, which took a long time on low-powered hardware. The

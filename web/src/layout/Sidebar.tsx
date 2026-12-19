@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { NAV_ITEMS } from './nav';
+import { BrandMark } from '../components/ui/BrandMark';
 import { CountBadge } from '../components/ui/CountBadge';
 import { cn } from '../components/ui/cn';
 import type { IssueSummary } from '../api/hooks';
@@ -55,13 +56,7 @@ export function Sidebar({ expanded, onToggle, summary, version, installMethod, i
       <div
         className={cn('flex items-center h-14 px-3', expanded ? 'gap-2' : 'justify-center')}
       >
-        <span
-          aria-hidden
-          className="inline-flex items-center justify-center w-7 h-7 rounded-control shrink-0 t-label"
-          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-        >
-          UO
-        </span>
+        <BrandMark className="w-7 h-7 shrink-0" />
         {expanded && (
           <span className="t-section" style={{ color: 'var(--fg)' }}>
             UnifiOptimizer

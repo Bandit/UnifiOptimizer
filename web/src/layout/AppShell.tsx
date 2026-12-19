@@ -11,7 +11,8 @@ import { useFocusFilter } from './keyboard/filterFocusContext';
 import { useHotkeys } from './keyboard/useHotkeys';
 import { useTheme } from '../theme';
 import { useHealth, useIssueSummary } from '../api/hooks';
-import { WsProvider, useWsStatus, useWsFrames } from '../api/WsProvider';
+import { WsProvider } from '../api/WsProvider';
+import { useWsStatus, useWsFrames } from '../api/wsContext';
 import { cn } from '../components/ui/cn';
 import { UpdateBanner, useUpdateStatus } from './update';
 

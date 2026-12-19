@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { SetupFlow } from '../pages/onboarding/SetupFlow';
+import { BrandMark } from '../components/ui/BrandMark';
 import { Button } from '../components/ui/Button';
 import { getSetupStatus, type SetupStatus } from './setup';
 import { setToken } from './token';
@@ -92,13 +93,7 @@ function GateUnreachable({ onRetry }: { onRetry: () => void }) {
       style={{ background: 'var(--canvas)' }}
     >
       <div className="w-full max-w-[400px] flex flex-col">
-        <span
-          aria-hidden
-          className="inline-flex items-center justify-center w-9 h-9 rounded-control t-label shrink-0 mb-5"
-          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-        >
-          UO
-        </span>
+        <BrandMark className="w-9 h-9 shrink-0 mb-5 self-start" />
         <div
           className="rounded-card p-5 flex flex-col"
           style={{

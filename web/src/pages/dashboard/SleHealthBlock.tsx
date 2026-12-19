@@ -15,6 +15,7 @@ import {
   sleLabel,
 } from '../shared/format';
 import type { SleEntryRow } from '../shared/api';
+import { windowLabel } from './windowLabel';
 
 /**
  * One SLE's health block (dashboard). Shows the score, a fixed 0-100 trend of the
@@ -63,18 +64,6 @@ function capitalize(s: string): string {
   return s.length ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-/** Compact window phrase ("24h", "7d", "45m") for captions — derived from the
- *  actual query span rather than a hardcoded "24h", so a future window change
- *  never leaves stale text behind. Exported so the dashboard headline card
- *  (same SLE_WINDOW_S span) captions itself with the identical phrase. */
-export function windowLabel(seconds: number): string {
-  if (seconds >= 86_400 && seconds % 86_400 === 0) {
-    const days = seconds / 86_400;
-    return days === 1 ? '24h' : `${days}d`;
-  }
-  if (seconds >= 3_600) return `${Math.round(seconds / 3_600)}h`;
-  return `${Math.round(Math.max(1, seconds / 60))}m`;
-}
 
 /** Turn the SLE trend into chart points, inserting null gaps where the backend
  *  omitted no-data buckets (so a discontinuity draws as a gap, never a bridge).

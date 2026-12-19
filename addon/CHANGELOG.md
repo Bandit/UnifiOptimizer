@@ -13,7 +13,7 @@
     configuration options") turn on the WAN saturation and bufferbloat checks.
 - Home Assistant stops the app briefly while it takes a backup, so the
   database is copied cleanly. The dashboard shows a short gap in polling.
-- The app has its own icon and logo.
+- The app has its own icon and logo, and the dashboard uses the new logo.
 - The Documentation tab is rewritten and covers every option.
 
 ## 0.9.3
