@@ -1,4 +1,4 @@
-<h1><img src="docs/img/logo-mono-full.svg" alt="UnifiOptimizer" width="360"></h1>
+<h1><img src="docs/img/Unifi-Optimizer-Logo.svg" alt="UnifiOptimizer" width="360"></h1>
 
 **The incident engine for UniFi, as a Home Assistant app.** A UniFi controller
 discards its fine-grained stats after about a day. UnifiOptimizer keeps that

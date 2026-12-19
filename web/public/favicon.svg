@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-10.5 0 166 166" width="64" height="64">
-  <!-- The UnifiOptimizer mark, from docs/img/logo-mono-full.svg (no drop shadow). -->
+  <!-- The UnifiOptimizer mark, from docs/img/Unifi-Optimizer-Logo.svg. -->
   <defs>
     <linearGradient id="g" x1="123.15" y1="0" x2="4.169" y2="149.97" gradientUnits="userSpaceOnUse">
       <stop stop-color="#18B4FF"/>
