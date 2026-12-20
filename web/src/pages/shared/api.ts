@@ -235,6 +235,9 @@ export interface IssueDetailResponse {
    * playbook documents, in that order. Keys not listed still appear in
    * `evidence` — the UI falls back to its generic renderer for those. */
   evidence_layout: EvidenceFieldLayout[];
+  /** MAC -> device or client name for the MACs in `evidence`, so an AP can be
+   * shown by its name. Absent from older daemons. */
+  evidence_names?: Record<string, string>;
   confounders: string[];
   /** One narrated sentence per confounder key the playbook can explain, using
    * this issue's own evidence numbers. A key absent here has no note. */

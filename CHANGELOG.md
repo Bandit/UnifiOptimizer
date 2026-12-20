@@ -6,6 +6,12 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An issue's evidence shows APs and clients by name instead of by MAC: "Current AP"
+  on a sticky-client issue, for example, read as a bare MAC address. The MAC is still
+  there when you hover over the name, and the narrated checks name the AP too.
+
 ## [0.9.7] — 2026-12-20
 
 ### Added
