@@ -20,8 +20,9 @@
  */
 
 import { authHeaders, clearToken, getToken, promptForToken } from './token';
+import { API_BASE } from './base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export interface SystemTokenInfo {
   /** The current access token, or null on an unconfigured / open install. */

@@ -49,7 +49,9 @@ what was ruled out, the fix that was applied, and whether it held.
    the DNS and round-trip probes. This is also where entities, alerts and your
    internet plan's speed are switched on. Every option is described in the app's
    **Documentation** tab ([`addon/DOCS.md`](addon/DOCS.md)).
-4. **Start it**, then open `http://<home-assistant>:8765/`.
+4. **Start it**, then turn on **Show in sidebar** on the app's **Info** tab and open
+   **UnifiOptimizer** from Home Assistant's sidebar. It is also on
+   `http://<home-assistant>:8765/`.
 5. **Connect your controller.** The first-run screen asks for your console's address
    (or scans the network for it) and an API key. The key is written to the app's
    own storage, never shown in the browser or sent anywhere else.
@@ -87,9 +89,10 @@ inventory. Anything that changes your network is refused until you set
 To stop publishing the port, clear it on the **Configuration** tab under
 **Network**.
 
-There is no sidebar panel (ingress) yet: the dashboard needs a frontend change
-before it can run under Home Assistant's proxy path. See
-[`docs/HOME_ASSISTANT_APP.md`](docs/HOME_ASSISTANT_APP.md).
+The sidebar panel goes through Home Assistant's own login (Ingress), so it works
+without the port. Actions taken in the panel don't ask for `api_token`, because
+Home Assistant has already checked who you are; turn off `trust_ingress` to be
+asked anyway. See [`docs/HOME_ASSISTANT_APP.md`](docs/HOME_ASSISTANT_APP.md).
 
 ---
 
@@ -448,7 +451,7 @@ path is exercised against mocks and dry-run rendering only.
 - [`docs/CONTROLLER_SETUP.md`](docs/CONTROLLER_SETUP.md): creating the API key on
   each kind of console.
 - [`docs/HOME_ASSISTANT_APP.md`](docs/HOME_ASSISTANT_APP.md): how the app is built
-  and released, why the port is published, and what ingress needs.
+  and released, why the port is published, and how the sidebar panel works.
 - [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md): a plain-language, hand-drawn
   walkthrough of the whole thing.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the full design. Data model,

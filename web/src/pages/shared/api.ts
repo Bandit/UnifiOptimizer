@@ -23,6 +23,7 @@ import type {
   IssueState,
   Severity,
 } from '../../api/types';
+import { API_BASE } from '../../api/base';
 
 /* ---- Shared reference shapes (match serialize.py::entity_ref) ----------- */
 
@@ -473,7 +474,7 @@ export interface EventQueryParams {
 
 /* ---- Fetch plumbing ----------------------------------------------------- */
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export class ApiError extends Error {
   readonly status: number;

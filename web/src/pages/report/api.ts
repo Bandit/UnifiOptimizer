@@ -11,8 +11,9 @@ import { authHeaders } from '../../api/token';
 import { fromWire } from './fromWire';
 import type { ReportModel } from './model';
 import type { WireReport } from './wire';
+import { API_BASE } from '../../api/base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export class ApiError extends Error {
   readonly status: number;

@@ -140,21 +140,38 @@ routes fail closed without `api_token`, and `/mcp` answers 404 without
 `mcp_token`. A user who does not want the port can clear it under Network on the
 Configuration tab.
 
-## Why no ingress
+## The sidebar panel (Ingress)
 
-Ingress would be the better answer, and it does not work yet. Home Assistant
-serves an app under `/api/hassio_ingress/<token>/` and strips that prefix
-before proxying. The dashboard is a Vite SPA built with the default base of `/`,
-and its API client requests absolute `/api/...` and `/ws` paths
-(`web/src/api/client.ts`, `web/src/api/useWebSocket.ts`). Under an ingress prefix
-the browser resolves those against the Home Assistant root instead of the
-app, so assets, API calls, and the WebSocket all miss.
+`config.yaml` sets `ingress: true` with `ingress_port: 8765`. Home Assistant
+serves the app under `/api/hassio_ingress/<token>/`, behind its own login, and
+proxies to the daemon with that prefix stripped, naming it in the
+`X-Ingress-Path` header. The daemon routes as usual; only the page needs to know
+the prefix, because every URL it builds (scripts and styles, `/api/...` calls,
+the `/ws` socket, router links) must carry it or it lands on Home Assistant's
+root.
 
-Fixing it is a frontend change, not an app change: the SPA needs a runtime
-base path, `vite.config.ts` needs a matching `base`, and the API client and
-WebSocket URL builder need to prepend it. Until that lands, the port is the
-honest surface, and `ingress: false` is a statement of fact rather than a
-default nobody revisited.
+- **The page learns its address.** The daemon renders `index.html` per request
+  with a `<base href>`: the Ingress prefix when `X-Ingress-Path` is present and
+  well formed, `/` otherwise (`netadmin/server/ingress.py`). The build uses
+  relative asset URLs (`base: './'` in `vite.config.ts`), which resolve against
+  it.
+- **The app builds every URL from it.** `web/src/api/base.ts` reads the base
+  back as `APP_BASE`; the API modules prefix requests with `API_BASE`, the
+  WebSocket URL and the router's `basename` use `APP_BASE`. On the port the base
+  is `/` and nothing changes.
+- **Ingress counts as the API token.** `run.sh` sets `NETADMIN_INGRESS_PEER` to
+  the Supervisor's fixed address on the internal `hassio` network
+  (172.30.32.2). A request from that peer carrying `X-Ingress-Path` passes
+  wherever the API would ask for the bearer token, since Home Assistant has
+  already logged the user in. A LAN client can't borrow it: its peer address is
+  its own. Controller writes still fail closed when no token exists at all. The
+  `trust_ingress` option (on by default) turns this off.
+- **The port stays.** MCP clients connect to `http://<home-assistant>:8765/mcp`,
+  which Ingress does not proxy; Settings shows that address in the panel.
+
+`web/e2e/ingress.spec.ts` runs the dashboard under an Ingress path and fails on
+any request that escapes it; `tests/netadmin/server/test_ingress.py` covers the
+`<base href>` and the trust rule.
 
 ## Testing the image locally
 

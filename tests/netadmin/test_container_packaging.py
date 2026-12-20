@@ -234,11 +234,28 @@ def test_addon_publishes_the_dashboard_port_by_default(addon):
     assert "unauthenticated" in description
 
 
-def test_addon_ingress_is_off_until_the_spa_supports_a_base_path(addon):
-    """The SPA requests absolute /api and /ws paths, which do not survive the
-    ingress prefix. Flipping this to true ships a blank page; flip it only
-    together with a frontend base-path change."""
-    assert addon["ingress"] is False
+def test_addon_serves_the_dashboard_in_the_sidebar_through_ingress(addon):
+    """Ingress puts the dashboard in Home Assistant's sidebar. It works because
+    the daemon writes the Ingress prefix into the page as <base href> and the
+    web app builds every URL from it; the build must keep its asset URLs
+    relative for that, and the port Ingress proxies to is the daemon's."""
+    assert addon["ingress"] is True
+    assert addon["ingress_port"] == DAEMON_PORT
+    assert addon["panel_title"] == "UnifiOptimizer"
+    assert addon["panel_icon"].startswith("mdi:")
+    vite = (REPO_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
+    assert "base: command === 'build' ? './' : '/'" in vite
+
+
+def test_addon_trusts_only_the_supervisors_ingress_proxy(addon):
+    """run.sh names the Supervisor's fixed hassio-network address as the one
+    peer whose Ingress requests count as authenticated, unless trust_ingress is
+    off. The option ships on, and is in the schema."""
+    run = ADDON_RUN.read_text(encoding="utf-8")
+    assert "bashio::config.false 'trust_ingress'" in run
+    assert "export NETADMIN_INGRESS_PEER=172.30.32.2" in run
+    assert addon["options"]["trust_ingress"] is True
+    assert addon["schema"]["trust_ingress"] == "bool"
 
 
 def test_addon_uses_the_supervisor_data_dir(addon):

@@ -17,8 +17,9 @@
  */
 
 import { authHeaders, clearToken, getToken, promptForToken } from './token';
+import { API_BASE } from './base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export type InstallMethod = 'pip' | 'container' | 'addon' | 'source';
 export type UpdateVariant = 'compose' | 'macmini' | null;

@@ -9,6 +9,7 @@
 
 import { ApiError } from '../shared/api';
 import { authHeaders, clearToken, getToken, promptForToken } from '../../api/token';
+import { API_BASE } from '../../api/base';
 
 export interface ProviderInfo {
   name: string;
@@ -26,7 +27,7 @@ export interface InvestigationRow {
   status: string; // pending | answered
 }
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;

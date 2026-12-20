@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WsFrame } from './types';
 import { getToken, subscribeAuth, wsTokenQuery } from './token';
+import { APP_BASE } from './base';
 
 /**
  * Live connection to the daemon's single WebSocket (/ws), which pushes
@@ -22,9 +23,10 @@ interface Options {
 function defaultUrl(): string {
   // The token rides as a query param (browsers cannot set WebSocket headers); the
   // daemon accepts it only when auth is configured, and ignores it otherwise.
-  if (typeof window === 'undefined') return `/ws${wsTokenQuery()}`;
+  // Under Home Assistant's Ingress the socket lives under the panel's path too.
+  if (typeof window === 'undefined') return `${APP_BASE}/ws${wsTokenQuery()}`;
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws${wsTokenQuery()}`;
+  return `${proto}//${window.location.host}${APP_BASE}/ws${wsTokenQuery()}`;
 }
 
 const MAX_BACKOFF_MS = 15_000;

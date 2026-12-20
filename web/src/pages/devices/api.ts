@@ -12,8 +12,9 @@
 
 import { ApiError } from '../../api';
 import { authHeaders, markAuthRequired } from '../../api/token';
+import { API_BASE } from '../../api/base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 async function apiGet<T>(path: string): Promise<T> {
   let res: Response;

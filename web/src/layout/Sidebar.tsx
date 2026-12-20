@@ -72,6 +72,7 @@ export function Sidebar({ expanded, onToggle, summary, version, installMethod, i
             <NavLink
               key={item.to}
               to={item.to}
+              data-nav={item.to}
               end={item.end}
               title={!expanded ? item.label : undefined}
               className={({ isActive }) =>

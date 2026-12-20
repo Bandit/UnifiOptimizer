@@ -1285,19 +1285,19 @@ whereas a bind mount only works when the host directory happens to be writable
 by that uid. The bind-mount variant is documented with `APP_UID`/`APP_GID` build
 args for people who want the files on the host.
 
-### Why the add-on has no ingress
+### The add-on's sidebar panel (Ingress)
 
-Ingress is the better surface and does not work yet. Home Assistant serves an
-add-on under `/api/hassio_ingress/<token>/` and strips that prefix before
-proxying. The dashboard is a Vite SPA built with the default base of `/`, and its
-API client requests absolute `/api/...` and `/ws` paths (`web/src/api/client.ts`,
-`web/src/api/useWebSocket.ts`), which the browser resolves against the Home
-Assistant root rather than the add-on. Enabling it today serves a blank page.
-
-Turning it on is a frontend change: a runtime base path in the SPA, a matching
-`base` in `vite.config.ts`, and that prefix applied in the API client and the
-WebSocket URL builder. `ingress: false` is a recorded finding, not an untouched
-default, and a test pins it so it cannot be flipped without the frontend work.
+The add-on runs with `ingress: true`. Home Assistant serves it under
+`/api/hassio_ingress/<token>/` and strips that prefix before proxying, naming it
+in `X-Ingress-Path`. The daemon writes the prefix into `index.html` as a
+`<base href>` (`netadmin/server/ingress.py`; `/` when the header is absent or
+malformed), the build emits relative asset URLs (`base: './'`), and the SPA
+reads the base once (`web/src/api/base.ts`) for its API prefix, WebSocket URL
+and router `basename`. Requests whose direct peer is the Supervisor
+(`NETADMIN_INGRESS_PEER`, set only by the add-on) and that carry
+`X-Ingress-Path` count as having presented the API token (18.1): Home Assistant
+has authenticated them. Details and the `trust_ingress` opt-out:
+`docs/HOME_ASSISTANT_APP.md`.
 
 ### MCP in the container paths (Gitea #32, #33)
 
