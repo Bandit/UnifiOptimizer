@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.7
+
+- UnifiOptimizer can sit in Home Assistant's sidebar: turn on **Show in
+  sidebar** on the Info tab. The panel is behind your Home Assistant login, so
+  actions in it don't ask for `api_token`; the new `trust_ingress` option turns
+  that off. Port 8765 still works, and is still where Claude connects.
+- A new issue flags a radio that stays up but turns every device away, so
+  clients quietly fall back to another radio. It clears as soon as one device
+  gets on again.
+- The 6 GHz roaming assistant setting is recorded as a dated change, so the
+  Changes page can show what happened after you change it.
+
 ## 0.9.6
 
 - A redrawn logo, crisp at small sizes and on dark backgrounds. The dashboard's
