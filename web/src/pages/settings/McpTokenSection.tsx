@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Eye, EyeOff, RefreshCw, Terminal } from 'lucide-react';
 import { Button, Card } from '../../components/ui';
 import { regenerateMcpToken, revealMcpToken } from '../../api';
+import { IN_INGRESS } from '../../api/base';
 
 /**
  * Settings → Remote MCP token (docs/ARCHITECTURE.md §18.4 Settings addendum).
@@ -39,10 +40,14 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-// The origin this page is itself served from, in production the daemon's own
-// origin. VITE_API_URL overrides it for a dev split (SPA on 5173, API on 8765).
+// The daemon's own origin, where /mcp is served. Normally the origin this page
+// came from. Inside Home Assistant's sidebar (Ingress) that is Home Assistant,
+// which does not proxy /mcp, so point at the app's published port on the same
+// host instead (8765 unless changed in the app's Network settings).
+// VITE_API_URL overrides both for a dev split (SPA on 5173, API on 8765).
 const DAEMON_ORIGIN =
-  (import.meta.env.VITE_API_URL as string | undefined) || window.location.origin;
+  (import.meta.env.VITE_API_URL as string | undefined) ||
+  (IN_INGRESS ? `http://${window.location.hostname}:8765` : window.location.origin);
 
 function claudeCodeCommand(token: string): string {
   return (

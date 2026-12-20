@@ -8,8 +8,9 @@
 
 import { authHeaders, clearToken, getToken, promptForToken } from '../../api/token';
 import { ApiError, type EntityRef } from '../shared/api';
+import { API_BASE } from '../../api/base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export type VisitStatus = 'idle' | 'running' | 'done' | 'failed';
 export type StepStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped';

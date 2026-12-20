@@ -66,6 +66,15 @@ follow their access-token counterparts' gating exactly, credential and all: the
 the MCP token itself — rotating a read-only credential must not be able to
 authorize its own rotation.
 
+**Home Assistant Ingress counts as the token.** A request that came through
+the Supervisor's Ingress proxy has already passed Home Assistant's login, so
+wherever this middleware would ask for the bearer token it accepts the request
+instead (:func:`~netadmin.server.ingress.is_trusted_ingress`: the direct peer
+is the address in ``NETADMIN_INGRESS_PEER``, which only the add-on sets, and
+the request carries ``X-Ingress-Path``). It changes nothing else: controller
+mutations still fail closed when no token is configured at all, and outside
+Home Assistant nothing is trusted.
+
 This is deliberately a single shared secret, not per-user auth: the daemon is a
 local-first single-operator tool (section 12), and a revocable static token keeps
 a browser and a curl call on the same simple contract without a login/session
@@ -83,6 +92,8 @@ from typing import Callable, Deque, Dict, Optional
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+from netadmin.server.ingress import is_trusted_ingress
 
 __all__ = [
     "HEALTH_PATH",
@@ -555,7 +566,13 @@ class ApiTokenAuthMiddleware:
         await self._require_token(scope, receive, send)
 
     async def _require_token(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Pass through when the bearer token matches; otherwise 401."""
+        """Pass through when the bearer token matches, or the request came
+        through Home Assistant's Ingress proxy (already logged in to Home
+        Assistant; see :func:`~netadmin.server.ingress.is_trusted_ingress`);
+        otherwise 401."""
+        if is_trusted_ingress(scope):
+            await self.app(scope, receive, send)
+            return
         header_value = scope_header(scope, b"authorization")
         if token_matches(extract_bearer(header_value), self.token):
             await self.app(scope, receive, send)

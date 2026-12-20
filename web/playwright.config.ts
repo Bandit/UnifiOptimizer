@@ -60,6 +60,12 @@ export default defineConfig({
       testMatch: /change-outcomes\.spec\.ts/,
     },
     {
+      // The dashboard under Home Assistant's Ingress path (sidebar panel).
+      // Self-contained: the page and every /api/* call are mocked.
+      name: 'ingress-tests',
+      testMatch: /ingress\.spec\.ts/,
+    },
+    {
       name: 'auth-setup',
       testMatch: /auth\.setup\.ts/,
     },

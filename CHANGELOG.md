@@ -16,6 +16,11 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
   quietly fall back to another radio and nobody is disconnected.
 - The 6 GHz roaming assistant setting and its level are recorded as dated changes,
   alongside the 5 GHz ones.
+- The dashboard can sit in Home Assistant's sidebar. The app now runs with Ingress:
+  turn on **Show in sidebar** on its Info tab. The panel is behind Home Assistant's
+  login, so actions in it don't ask for `api_token` (the new `trust_ingress`
+  option, on by default, controls this). Port 8765 still works as before, and is
+  still where MCP clients connect.
 
 ## [0.9.6] — 2026-12-20
 

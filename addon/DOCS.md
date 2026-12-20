@@ -9,7 +9,8 @@ proposes fixes you approve and can revert.
 
 1. Optionally set `gateway_ip` on the **Configuration** tab (see the options
    below), then **Start** the app.
-2. Open `http://<home-assistant>:8765/`.
+2. Turn on **Show in sidebar** on the **Info** tab and open **UnifiOptimizer**
+   from the sidebar, or open `http://<home-assistant>:8765/`.
 3. On the first-run screen, enter your UniFi console's address (or let it scan
    your network) and paste an API key.
 
@@ -35,6 +36,7 @@ appear once the detectors have enough history to judge.
 | `wan_plan_down_mbps` | unset | Your internet plan's download speed in Mbps. Turns on the WAN saturation and bufferbloat detectors, which abstain without it. |
 | `wan_plan_up_mbps` | unset | Your plan's upload speed in Mbps. |
 | `mqtt_discovery` | off | Publishes Home Assistant entities over MQTT (see below). |
+| `trust_ingress` | on | Actions in the sidebar panel don't ask for `api_token`, because Home Assistant has already checked who you are. Off: the panel asks, like the port. |
 | `alerts` | none | Webhook channels for Discord, Slack, ntfy or anything else (see below). |
 
 Leaving the two controller options empty is the normal path: the first-run
@@ -57,9 +59,13 @@ your network inventory. Changes to your network still need `api_token`, and
 To use a different port, or to stop publishing it, change or clear `8765/tcp`
 under **Network** on the **Configuration** tab.
 
-There is no sidebar panel yet. The dashboard requests absolute `/api` and `/ws`
-paths, which miss under Home Assistant's ingress proxy path, so enabling ingress
-today would show a blank page.
+### The sidebar panel
+
+The panel is served through Home Assistant (Ingress), behind your Home Assistant
+login, so it works even with the port cleared. Because Home Assistant has
+already checked who you are, actions in the panel don't ask for `api_token`.
+Set `trust_ingress` to off if you want the panel to ask for it too. The Claude
+endpoint (`/mcp`) isn't served through the panel; clients connect to the port.
 
 ## Home Assistant entities
 

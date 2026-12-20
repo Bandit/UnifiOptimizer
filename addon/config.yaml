@@ -36,18 +36,17 @@ init: false
 startup: application
 boot: auto
 
-# NOT INGRESS, and that is deliberate rather than an oversight.
-#
-# Ingress serves an add-on under https://<home-assistant>/api/hassio_ingress/
-# <token>/ and strips that prefix before proxying. The UnifiOptimizer dashboard
-# is a Vite SPA built with the default base of "/", and its API client requests
-# absolute "/api/..." and "/ws" paths (web/src/api/client.ts,
-# web/src/api/useWebSocket.ts). Under ingress the browser would resolve those
-# against the Home Assistant root instead of the add-on, so assets, API calls,
-# and the WebSocket would all 404. Turning ingress on before the SPA learns a
-# runtime base path would ship a blank page, so the port is the honest surface
-# for now. Tracked as a follow-up in docs/HOME_ASSISTANT_APP.md.
-ingress: false
+# INGRESS: the dashboard in Home Assistant's sidebar. The Supervisor serves the
+# app at https://<home-assistant>/api/hassio_ingress/<token>/ behind Home
+# Assistant's login and proxies to ingress_port with that prefix stripped,
+# naming it in the X-Ingress-Path header. The daemon writes that prefix into the
+# page as a <base href> and the web app builds every URL from it (assets, API
+# calls, the /ws socket, router links): netadmin/server/ingress.py and
+# web/src/api/base.ts. Turn the panel on with "Show in sidebar" on the app's
+# Info page. The published port below stays, for MCP clients and direct access.
+ingress: true
+ingress_port: 8765
+panel_title: UnifiOptimizer
 panel_icon: mdi:wifi-cog
 
 # PUBLISHED on host port 8765 by default, so the dashboard is reachable at
@@ -95,6 +94,7 @@ options:
   controller_api_key: ""
   gateway_ip: ""
   mqtt_discovery: false
+  trust_ingress: true
   alerts: []
 schema:
   log_level: list(debug|info|warning|error)
@@ -116,6 +116,10 @@ schema:
   # Publish health, issue counts and active P1/P2 issues as Home Assistant
   # entities over MQTT discovery, through the Supervisor's MQTT service.
   mqtt_discovery: bool
+  # Treat requests through the sidebar panel (Ingress, already behind Home
+  # Assistant's login) like ones carrying api_token. Off: the panel asks for the
+  # token before an action, as the published port does.
+  trust_ingress: bool
   # Outbound alert channels. The url is the credential (a webhook URL lets
   # anyone holding it post), hence `password`. netadmin/addon_options.py turns
   # this list into the ALERTS__* / ALERT_URLS__* variables the settings read.

@@ -3,7 +3,11 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Built asset URLs are relative (./assets/...) and resolve against the
+  // <base href> the daemon writes into index.html: "/" on its own port, Home
+  // Assistant's Ingress path in the sidebar (web/src/api/base.ts). Dev keeps "/".
+  base: command === 'build' ? './' : '/',
   plugins: [react(), tailwindcss()],
   define: {
     __APP_VERSION__: JSON.stringify(
@@ -22,4 +26,4 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:8766', ws: true },
     },
   },
-})
+}))

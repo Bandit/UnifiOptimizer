@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from netadmin import __version__
@@ -36,6 +36,7 @@ from netadmin.issues.engine import IssueEngine
 from netadmin.issues.store_repository import StoreIssueRepository
 from netadmin.logging import get_logger
 from netadmin.server.auth import ApiTokenAuthMiddleware
+from netadmin.server.ingress import ingress_path, render_index
 from netadmin.server.mcp_mount import install_mcp_route, start_mcp, stop_mcp
 from netadmin.server.routers import analytics as analytics_router
 from netadmin.server.routers import changes as changes_router
@@ -527,6 +528,11 @@ def _mount_spa(app: FastAPI, settings: Settings) -> None:
     Mounted last so /api/* routes and /ws always win. StaticFiles(html=True)
     serves index.html at "/" but 404s deep SPA links (/issues/42), so a
     catch-all fallback returns index.html for any non-API GET instead.
+
+    index.html is rendered per request with a ``<base href>``: ``/`` on the
+    app's own port, or Home Assistant's Ingress prefix when the request came
+    through Ingress (:mod:`netadmin.server.ingress`), so the page builds every
+    URL under the address it was actually served from.
     """
     dist = _resolve_web_dir(settings)
     index = dist / "index.html"
@@ -542,12 +548,19 @@ def _mount_spa(app: FastAPI, settings: Settings) -> None:
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
-    @app.get("/{path:path}", include_in_schema=False)
-    async def spa(path: str) -> FileResponse:  # pragma: no cover - trivial IO
+    template = index.read_text(encoding="utf-8")
+
+    @app.get("/{path:path}", include_in_schema=False, response_model=None)
+    async def spa(path: str, request: Request) -> FileResponse | HTMLResponse:
         candidate = (dist / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(dist):
+        if path and path != "index.html" and candidate.is_file() and candidate.is_relative_to(dist):
             return FileResponse(candidate)
-        return FileResponse(index)
+        # The page differs by the address it is served under, so it must not be
+        # cached across them (the hashed assets it points at still are).
+        return HTMLResponse(
+            render_index(template, ingress_path(request.scope)),
+            headers={"Cache-Control": "no-cache"},
+        )
 
 
 __all__ = [

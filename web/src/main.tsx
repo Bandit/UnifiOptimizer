@@ -12,10 +12,12 @@ import './index.css';
 import './theme';
 
 import App from './App.tsx';
+import { APP_BASE } from './api/base';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* Inside Home Assistant's sidebar every route sits under the Ingress path. */}
+    <BrowserRouter basename={APP_BASE || undefined}>
       <App />
     </BrowserRouter>
   </StrictMode>,

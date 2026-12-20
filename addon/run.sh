@@ -95,6 +95,17 @@ fi
 # itself and prints shell-quoted `export` lines. Captured in a variable first:
 # an assignment carries the command's exit status into `set -e`, where a bare
 # `eval "$(...)"` would swallow a failure.
+# Requests through Home Assistant's Ingress (the sidebar panel) have already
+# passed Home Assistant's login. Trust them like a request carrying the API
+# token, but only from the Supervisor's fixed address on the internal hassio
+# network, which is where the Ingress proxy connects from. Turn off with the
+# trust_ingress option to be asked for the token in the panel too.
+if bashio::config.false 'trust_ingress'; then
+  bashio::log.info "Ingress requests must present the API token (trust_ingress is off)"
+else
+  export NETADMIN_INGRESS_PEER=172.30.32.2
+fi
+
 app_env="$(python3 -m netadmin.addon_options /data/options.json)"
 eval "${app_env}"
 

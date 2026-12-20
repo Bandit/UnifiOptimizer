@@ -18,8 +18,9 @@ import type {
   IssueList,
   NetEvent,
 } from './types';
+import { API_BASE } from './base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 export class ApiError extends Error {
   readonly status: number;

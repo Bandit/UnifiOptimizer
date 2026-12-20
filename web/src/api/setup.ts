@@ -16,8 +16,9 @@
  */
 
 import { authHeaders } from './token';
+import { API_BASE } from './base';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const BASE = API_BASE;
 
 /* ---- Contract types (source of truth: netadmin/server/routers/setup.py) ---- */
 
