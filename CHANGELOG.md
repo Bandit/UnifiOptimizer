@@ -6,6 +6,8 @@ All notable changes to UnifiOptimizer are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.7] — 2026-12-20
+
 ### Added
 
 - A new check, `wifi.radio_refusing`, flags a radio that stays up and broadcasting but
@@ -361,6 +363,7 @@ Accuracy
   membership history, the event-source coverage ledger, per-AP SLE attribution, and
   event-repair fairness). Upgrades are forward-only and preserve existing data.
 
+[0.9.7]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Bandit/UnifiOptimizer/compare/v0.9.3...v0.9.4
