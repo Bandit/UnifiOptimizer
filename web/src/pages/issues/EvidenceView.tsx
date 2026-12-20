@@ -21,6 +21,25 @@ import type { EvidenceFieldLayout } from '../shared/api';
 
 const OMIT_KEYS = new Set(['confounders_checked', 'series_hints', 'signals']);
 
+/** MAC -> device or client name, from the API's `evidence_names`. */
+type Names = Record<string, string>;
+
+/** The name a MAC-valued string stands for, or undefined. */
+function nameFor(value: unknown, names: Names): string | undefined {
+  return typeof value === 'string' ? names[value.trim().toLowerCase()] : undefined;
+}
+
+/** A scalar as shown: a known MAC becomes its name. */
+function namedText(value: unknown, names: Names): string {
+  return nameFor(value, names) ?? scalarText(value);
+}
+
+/** `better_ap_name` beside a `better_ap` already shown by name says nothing new. */
+function isRedundantName(key: string, evidence: Record<string, unknown>, names: Names): boolean {
+  if (!key.endsWith('_name')) return false;
+  return nameFor(evidence[key.slice(0, -'_name'.length)], names) !== undefined;
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -42,11 +61,14 @@ function ScalarRow({
   label,
   value,
   display,
+  title,
 }: {
   label: string;
   value: unknown;
   /** Pre-formatted display text; falls back to `scalarText(value)`. */
   display?: string;
+  /** Hover text: the MAC behind a value shown by name. */
+  title?: string;
 }) {
   const numeric = typeof value === 'number';
   return (
@@ -60,6 +82,7 @@ function ScalarRow({
       <span
         className={numeric ? 't-body tnum text-right' : 't-body text-right'}
         style={{ color: 'var(--fg)', wordBreak: 'break-word' }}
+        title={title}
       >
         {display ?? scalarText(value)}
       </span>
@@ -67,7 +90,15 @@ function ScalarRow({
   );
 }
 
-function ScalarArrayRow({ label, value }: { label: string; value: unknown[] }) {
+function ScalarArrayRow({
+  label,
+  value,
+  names,
+}: {
+  label: string;
+  value: unknown[];
+  names: Names;
+}) {
   return (
     <div
       className="flex items-baseline justify-between gap-4 py-1.5"
@@ -77,7 +108,7 @@ function ScalarArrayRow({ label, value }: { label: string; value: unknown[] }) {
         {label}
       </span>
       <span className="t-body text-right" style={{ color: 'var(--fg)' }}>
-        {value.map(scalarText).join(', ') || '—'}
+        {value.map((v) => namedText(v, names)).join(', ') || '—'}
       </span>
     </div>
   );
@@ -91,7 +122,15 @@ function columnLabel(key: string): string {
   return inferred?.unit ? `${base} (${inferred.unit})` : base;
 }
 
-function ObjectArrayTable({ label, rows }: { label: string; rows: Record<string, unknown>[] }) {
+function ObjectArrayTable({
+  label,
+  rows,
+  names,
+}: {
+  label: string;
+  rows: Record<string, unknown>[];
+  names: Names;
+}) {
   const cols = Array.from(
     rows.reduce((set, r) => {
       Object.keys(r).forEach((k) => set.add(k));
@@ -128,8 +167,9 @@ function ObjectArrayTable({ label, rows }: { label: string; rows: Record<string,
                       key={c}
                       className={typeof v === 'number' ? 'px-2 py-1 tnum' : 'px-2 py-1'}
                       style={{ color: 'var(--fg)' }}
+                      title={nameFor(v, names) ? String(v) : undefined}
                     >
-                      {isScalar(v) ? scalarText(v) : JSON.stringify(v)}
+                      {isScalar(v) ? namedText(v, names) : JSON.stringify(v)}
                     </td>
                   );
                 })}
@@ -154,10 +194,15 @@ function renderEntry(
   key: string,
   value: unknown,
   depth: number,
+  names: Names,
   field?: EvidenceFieldLayout,
 ): ReactNode {
   const label = field?.label ?? humanizeKeyForUnit(key, inferUnit(key));
   if (isScalar(value)) {
+    const name = nameFor(value, names);
+    if (name !== undefined) {
+      return <ScalarRow key={key} label={label} value={value} display={name} title={String(value)} />;
+    }
     const display = field
       ? formatWithUnit(value, field.unit, field.percent, field.duration)
       : scalarTextFor(key, value);
@@ -165,11 +210,27 @@ function renderEntry(
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return <ScalarRow key={key} label={label} value="—" />;
-    if (value.every(isScalar)) return <ScalarArrayRow key={key} label={label} value={value} />;
-    if (value.every(isRecord)) {
-      return <ObjectArrayTable key={key} label={label} rows={value as Record<string, unknown>[]} />;
+    if (value.every(isScalar)) {
+      return <ScalarArrayRow key={key} label={label} value={value} names={names} />;
     }
-    return <ScalarArrayRow key={key} label={label} value={value.map((v) => JSON.stringify(v))} />;
+    if (value.every(isRecord)) {
+      return (
+        <ObjectArrayTable
+          key={key}
+          label={label}
+          rows={value as Record<string, unknown>[]}
+          names={names}
+        />
+      );
+    }
+    return (
+      <ScalarArrayRow
+        key={key}
+        label={label}
+        value={value.map((v) => JSON.stringify(v))}
+        names={names}
+      />
+    );
   }
   if (isRecord(value) && depth < 2) {
     const entries = Object.entries(value).filter(([k]) => !OMIT_KEYS.has(k));
@@ -180,7 +241,7 @@ function renderEntry(
         </div>
         <div className="pl-3">
           {entries.map(([k, v]) => (
-            <Fragment key={k}>{renderEntry(k, v, depth + 1)}</Fragment>
+            <Fragment key={k}>{renderEntry(k, v, depth + 1, names)}</Fragment>
           ))}
         </div>
       </div>
@@ -192,13 +253,18 @@ function renderEntry(
 export function EvidenceView({
   evidence,
   layout = [],
+  names = {},
 }: {
   evidence: Record<string, unknown>;
   /** Narrative label/unit/order for this detector's evidence, from the API's
    * `evidence_layout` (netadmin.detect.catalog.Playbook.evidence_fields). */
   layout?: EvidenceFieldLayout[];
+  /** MAC -> name, from the API's `evidence_names`: an AP shows by its name. */
+  names?: Names;
 }) {
-  const allEntries = Object.entries(evidence).filter(([k]) => !OMIT_KEYS.has(k));
+  const allEntries = Object.entries(evidence).filter(
+    ([k]) => !OMIT_KEYS.has(k) && !isRedundantName(k, evidence, names),
+  );
   if (allEntries.length === 0) {
     return (
       <p className="t-secondary" style={{ color: 'var(--fg-subtle)' }}>
@@ -218,9 +284,11 @@ export function EvidenceView({
   return (
     <div className="flex flex-col">
       {laidOutKeys.map((k) => (
-        <Fragment key={k}>{renderEntry(k, evidenceMap.get(k), 0, fieldByKey.get(k))}</Fragment>
+        <Fragment key={k}>
+          {renderEntry(k, evidenceMap.get(k), 0, names, fieldByKey.get(k))}
+        </Fragment>
       ))}
-      {rest.map(([k, v]) => renderEntry(k, v, 0))}
+      {rest.map(([k, v]) => renderEntry(k, v, 0, names))}
     </div>
   );
 }

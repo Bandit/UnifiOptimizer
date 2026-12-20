@@ -129,8 +129,17 @@ export function IssueDetailPage() {
 
   if (!data) return null;
 
-  const { issue, entity, evidence, evidence_layout, confounders, confounder_notes, events, incident } =
-    data;
+  const {
+    issue,
+    entity,
+    evidence,
+    evidence_layout,
+    evidence_names,
+    confounders,
+    confounder_notes,
+    events,
+    incident,
+  } = data;
   const durSecs = issueDurationSeconds(issue, now);
   const impact = impactDisplay(issue, now);
   const suppressed = isSuppressedNow(issue, now);
@@ -364,7 +373,7 @@ export function IssueDetailPage() {
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr] items-start">
         <div className="flex flex-col gap-4">
           <SectionCard title="Evidence">
-            <EvidenceView evidence={evidence} layout={evidence_layout} />
+            <EvidenceView evidence={evidence} layout={evidence_layout} names={evidence_names} />
           </SectionCard>
 
           <SectionCard title="Related metrics">

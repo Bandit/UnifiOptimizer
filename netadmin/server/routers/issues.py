@@ -21,9 +21,10 @@ which owns persistence through the store. No SQL here (section 4). Handlers are
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -36,7 +37,7 @@ from netadmin.llm import service as investigations
 from netadmin.llm.provider import ProviderError, ProviderUnavailableError, available_providers
 from netadmin.logging import get_logger
 from netadmin.server.auth import extract_bearer, token_matches
-from netadmin.server.serialize import decode_json, entity_ref_map, get_store
+from netadmin.server.serialize import decode_json, entity_ref_map, get_store, mac_names
 from netadmin.store.repository import (
     SLE_ATTRIBUTED_ENTITY_TYPES,
     SLE_DEVICE_AXIS_ENTITY_TYPES,
@@ -279,8 +280,52 @@ def _investigation_dict(row: Optional[sqlite3.Row]) -> Optional[dict[str, Any]]:
     return None if row is None else dict(row)
 
 
+_MAC_RE = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
+
+
+def _macs_in(value: Any, depth: int = 0) -> set[str]:
+    """Every MAC-shaped string in an evidence value, lower-cased.
+
+    Walks nested dicts and lists (a few levels: evidence is shallow) and takes a
+    string only when the whole value is a MAC, so free text is left alone.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        return {text.lower()} if _MAC_RE.fullmatch(text) else set()
+    if depth > 3:
+        return set()
+    if isinstance(value, dict):
+        items: Any = value.values()
+    elif isinstance(value, list):
+        items = value
+    else:
+        return set()
+    found: set[str] = set()
+    for item in items:
+        found |= _macs_in(item, depth + 1)
+    return found
+
+
+def _evidence_names(evidence: Any, names: Mapping[str, str]) -> dict[str, str]:
+    """MAC -> device or client name, for the MACs this issue's evidence holds.
+
+    Detectors record the AP a client is on, or the AP it should be on, by MAC:
+    that is the stable identity. People know the AP by its name, so the page
+    shows that, keeping the MAC to hand. Only MACs with a known name appear.
+    """
+    return {mac: names[mac] for mac in sorted(_macs_in(evidence)) if mac in names}
+
+
+def _name_macs(text: str, names: Mapping[str, str]) -> str:
+    """``text`` with every MAC that has a name replaced by that name."""
+    return _MAC_RE.sub(lambda m: names.get(m.group(0).lower(), m.group(0)), text)
+
+
 def _presentation(
-    detector_key: str, evidence: Any, confounders: list[str]
+    detector_key: str,
+    evidence: Any,
+    confounders: list[str],
+    names: Optional[Mapping[str, str]] = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Evidence display order/labels and narrated confounder sentences (Gitea #18).
 
@@ -295,7 +340,8 @@ def _presentation(
       covers a detector with no authored layout.
     * ``confounder_notes`` — a one-sentence narration per confounder key the
       playbook knows how to explain, keyed by that confounder string. A key
-      absent here falls back to its bare humanized label client-side.
+      absent here falls back to its bare humanized label client-side. A MAC
+      in a note becomes the device's name when ``names`` knows it.
 
     A detector with no registered playbook, or a note callable that raises on
     an evidence shape it didn't expect, degrades silently (logged, not raised)
@@ -336,7 +382,7 @@ def _presentation(
             )
             note = None
         if note:
-            notes[key] = note
+            notes[key] = _name_macs(note, names) if names else note
     return layout, notes
 
 
@@ -489,12 +535,18 @@ async def get_issue(request: Request, issue_id: int) -> dict[str, Any]:
         _engine(request, store),
         store.issue_streak_reset_counts([issue_id], since_ts=window_end - STREAK_RESET_WINDOW_S),
     )
-    evidence_layout, confounder_notes = _presentation(issue["detector_key"], evidence, confounders)
+    names = mac_names(store)
+    evidence_layout, confounder_notes = _presentation(
+        issue["detector_key"], evidence, confounders, names
+    )
     return {
         "issue": issue,
         "entity": entity,
         "evidence": evidence,
         "evidence_layout": evidence_layout,
+        # MAC -> name for the MACs in ``evidence``, so the page can show an AP by
+        # its name. ``evidence`` itself stays exactly as the detector wrote it.
+        "evidence_names": _evidence_names(evidence, names),
         "confounders": list(confounders),
         "confounder_notes": confounder_notes,
         "events": [_event_dict(e) for e in events],
